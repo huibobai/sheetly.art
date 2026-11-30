@@ -10,14 +10,15 @@
 
 export const WAITLIST_CONSENT_LABEL = "Email me when Sheetly opens. Unsubscribe anytime.";
 export const WAITLIST_CHECK_INBOX_TITLE = "Check your inbox";
-export const WAITLIST_CHECK_INBOX_BODY = "Click the confirm link in that email and you're on the list.";
+export const WAITLIST_CHECK_INBOX_BODY =
+  "We sent you a link to confirm your email. Click it and you're on the list.";
 export const WAITLIST_CHECK_INBOX = `${WAITLIST_CHECK_INBOX_TITLE}. ${WAITLIST_CHECK_INBOX_BODY}`;
 /** Earlier single-step reply. The API now returns `WAITLIST_CHECK_INBOX` for every accepted signup. */
 export const WAITLIST_SAVED = "You're on the list. We'll email you when Sheetly opens.";
 export const WAITLIST_DUPLICATE = "That email is already on the list.";
 export const WAITLIST_MISSING = "The waitlist isn't ready yet. Please try again later.";
-export const WAITLIST_UNAVAILABLE = "We couldn't save that email. Please try again.";
-export const WAITLIST_INVALID_EMAIL = "Enter a valid email address.";
+export const WAITLIST_UNAVAILABLE = "Something went wrong. Please try again.";
+export const WAITLIST_INVALID_EMAIL = "That email doesn't look right. Mind checking it?";
 export const WAITLIST_NEED_CONSENT = "Tick the box to get an email when Sheetly opens.";
 export const WAITLIST_BAD_REQUEST = "That signup couldn't be accepted.";
 export const WAITLIST_RATE_LIMIT = "That's a lot of signups from this network. Wait a bit, then try again.";

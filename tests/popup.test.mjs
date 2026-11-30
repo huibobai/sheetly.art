@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   POPUP_BUTTON,
+  POPUP_DISMISS,
+  POPUP_EMAIL_PLACEHOLDER,
   POPUP_CONSENT,
   POPUP_DISMISS_SECONDS,
   POPUP_EXIT_DELAY_MS,
@@ -171,11 +173,23 @@ test("visible pop-up and inbox copy stays free of vendors, discounts, and countd
     POPUP_HEADLINE,
     POPUP_SUBLINE,
     POPUP_BUTTON,
+    POPUP_DISMISS,
+    POPUP_EMAIL_PLACEHOLDER,
     POPUP_CONSENT,
     POPUP_FOOTER,
     WAITLIST_CHECK_INBOX_TITLE,
     WAITLIST_CHECK_INBOX_BODY,
   ].join("\n");
+  assert.equal(POPUP_HEADLINE, "Your photos, as stickers. Be first to know.");
+  assert.equal(POPUP_SUBLINE, "Join the list and we'll email you when Sheetly opens.");
+  assert.equal(POPUP_BUTTON, "Notify me");
+  assert.equal(POPUP_DISMISS, "No thanks");
+  assert.equal(POPUP_EMAIL_PLACEHOLDER, "you@example.com");
+  assert.equal(WAITLIST_CHECK_INBOX_TITLE, "Check your inbox");
+  assert.equal(
+    WAITLIST_CHECK_INBOX_BODY,
+    "We sent you a link to confirm your email. Click it and you're on the list.",
+  );
   assert.equal(POPUP_FOOTER, "Sheetly · Unsubscribe anytime.");
   assert.doesNotMatch(copy, /fal|supabase|resend|vercel|flux|discount|countdown|coupon|\bcode\b/i);
   assert.doesNotMatch(copy, /\+?\d[\d\s().-]{7,}\d/);

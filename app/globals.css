@@ -1094,6 +1094,18 @@ a.btn {
   cursor: pointer;
 }
 
+.exit-popup-skip {
+  justify-self: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+  cursor: pointer;
+}
+
 .exit-popup-note {
   margin: 0;
   color: var(--color-muted);

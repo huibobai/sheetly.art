@@ -13,10 +13,11 @@ export const POPUP_EXIT_DELAY_MS = 5_000;
 export const POPUP_SCROLL_UP_PX = 600;
 export const POPUP_SCROLL_WINDOW_MS = 400;
 
-export const POPUP_HEADLINE = "Get an email when Sheetly opens";
-export const POPUP_SUBLINE =
-  "Printed sheets aren't for sale yet. Leave your address and we'll write when they are.";
-export const POPUP_BUTTON = "Email me when it opens";
+export const POPUP_HEADLINE = "Your photos, as stickers. Be first to know.";
+export const POPUP_SUBLINE = "Join the list and we'll email you when Sheetly opens.";
+export const POPUP_EMAIL_PLACEHOLDER = "you@example.com";
+export const POPUP_BUTTON = "Notify me";
+export const POPUP_DISMISS = "No thanks";
 export const POPUP_CONSENT = "Email me when Sheetly opens.";
 export const POPUP_PRIVACY_LABEL = "Privacy";
 export const POPUP_FOOTER = "Sheetly · Unsubscribe anytime.";

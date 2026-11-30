@@ -18,6 +18,7 @@ import {
   unsubscribePath,
   verifyConfirmToken,
   verifyUnsubToken,
+  waitlistDbProof,
 } from "../lib/waitlist-token.ts";
 
 const secret = "test-signing-secret";
@@ -129,6 +130,23 @@ async function signup(body, { store = memoryStore(), send, currentEnv = env(), l
   return { response, json, sent, store };
 }
 
+test("database proof is lowercase hex of HMAC-SHA256 over db|action|email", () => {
+  const proofSecret = "sheetly-proof";
+  const vectors = {
+    state: "9ccd68421725b79435ff7564053540d086b9f94268cfea88960a06f0c439315a",
+    confirm: "58434fe25c92e4f856b9eef74d158171c34ed8dccf11914697db06aff16f0c91",
+    unsub: "f276000911d3fa85730c3aede7b883eaed02a02cbc88a7d251cdadcdf5527b13",
+    reopen: "b9cef8e726e8b91da19c27fa2cefe58a8fa28337418f5b8605dd3680ce437b71",
+  };
+  for (const [action, hex] of Object.entries(vectors)) {
+    assert.equal(waitlistDbProof(action, email, proofSecret), hex);
+    assert.match(hex, /^[0-9a-f]{64}$/);
+  }
+  assert.equal(waitlistDbProof("confirm", "  Ada@Example.com ", proofSecret), vectors.confirm);
+  assert.notEqual(waitlistDbProof("confirm", email, "other-secret"), vectors.confirm);
+  assert.notEqual(waitlistDbProof("state", email, proofSecret), vectors.confirm);
+});
+
 test("confirm and unsubscribe tokens are timing-safe and expire confirm links after 7 days", () => {
   const confirm = signConfirmToken(email, secret, now);
   assert.equal(verifyConfirmToken(`  ${email.toUpperCase()} `, confirm, secret, now), true);
@@ -161,7 +179,7 @@ test("a new signup sends one confirm email and an already-confirmed address does
   assert.equal(created.json.message, WAITLIST_CHECK_INBOX);
   assert.equal(created.sent.length, 1);
   assert.equal(created.sent[0].kind, "confirm");
-  assert.equal(created.sent[0].subject, "Confirm your spot");
+  assert.equal(created.sent[0].subject, "Confirm your email for Sheetly");
   assert.match(created.sent[0].html, /Confirm my spot/);
   assert.match(created.sent[0].text, /Confirm my spot/);
   assert.equal(created.store.calls[0][2], "popup");
@@ -275,7 +293,8 @@ test("confirm sends the welcome email once and unsubscribe accepts a valid token
   assert.equal(sent.length, 1);
   assert.equal(sent[0].kind, "welcome");
   assert.match(sent[0].html, new RegExp(STICKER_MAKER_URL.replace(".", "\\.")));
-  assert.match(sent[0].text, /We'll email you when Sheetly opens/);
+  assert.match(sent[0].text, /You're confirmed\. When Sheetly opens/);
+  assert.match(sent[0].subject, /You're on the Sheetly list/);
   assert.match(sent[0].html, /Unsubscribe/);
 
   const second = await confirmWaitlistAddress({
@@ -351,7 +370,7 @@ test("resend requests carry text, html, and one-click unsubscribe headers", asyn
   const body = JSON.parse(calls[0].init.body);
   assert.equal(body.from, DEFAULT_WAITLIST_FROM);
   assert.deepEqual(body.to, [email]);
-  assert.equal(body.subject, "Confirm your spot");
+  assert.equal(body.subject, "Confirm your email for Sheetly");
   assert.match(body.html, /Confirm my spot/);
   assert.match(body.text, /Confirm my spot/);
   assert.equal(body.headers["List-Unsubscribe"], `<${message.oneClickUrl}>`);
@@ -361,7 +380,9 @@ test("resend requests carry text, html, and one-click unsubscribe headers", asyn
   const visible = `${message.subject}\n${message.html}\n${message.text}\n${welcome.subject}\n${welcome.html}\n${welcome.text}`;
   assert.match(visible, new RegExp(EMAIL_FOOTER.replace("·", "\\·")));
   assert.doesNotMatch(visible, /fal|supabase|resend|vercel|flux|discount|countdown|coupon|\bcode\b/i);
-  assert.match(welcome.html, /Try the sticker maker/);
+  assert.match(welcome.html, /try the sticker maker/);
+  assert.match(welcome.subject, /You're on the Sheetly list/);
+  assert.match(message.html, /One click and you're on the list\./);
   assert.match(welcome.text, /www\.sheetly\.art/);
 
   calls.length = 0;

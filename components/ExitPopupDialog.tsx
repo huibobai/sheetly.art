@@ -6,6 +6,8 @@ import Link from "next/link";
 import {
   POPUP_BUTTON,
   POPUP_CONSENT,
+  POPUP_DISMISS,
+  POPUP_EMAIL_PLACEHOLDER,
   POPUP_FOOTER,
   POPUP_HEADLINE,
   POPUP_PRIVACY_LABEL,
@@ -184,6 +186,7 @@ export default function ExitPopupDialog({
                   autoComplete="email"
                   autoCapitalize="none"
                   inputMode="email"
+                  placeholder={POPUP_EMAIL_PLACEHOLDER}
                   required
                   maxLength={254}
                   value={email}
@@ -200,6 +203,9 @@ export default function ExitPopupDialog({
               ) : null}
               <button type="submit" disabled={status === "sending"} className="btn btn-primary">
                 {status === "sending" ? "Sending…" : POPUP_BUTTON}
+              </button>
+              <button type="button" className="exit-popup-skip" onClick={onDismiss}>
+                {POPUP_DISMISS}
               </button>
             </form>
             <p className="exit-popup-note">

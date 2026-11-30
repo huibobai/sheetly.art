@@ -3,6 +3,7 @@ import type { Env } from "./launch";
 import { createClient } from "./supabase/server";
 import { classifyWaitlistRpcError, classifyWaitlistWriteError } from "./waitlist";
 import type { WaitlistMembership, WaitlistStore } from "./waitlist-flow";
+import { waitlistDbProof, type WaitlistProofAction } from "./waitlist-token";
 
 type PostgrestError = { code?: string; message?: string };
 
@@ -75,7 +76,8 @@ function quotaFromRpc(data: unknown, error: PostgrestError | null): Awaited<Retu
   return { allowed: false, reason: "unavailable" };
 }
 
-function anonStore(db: WaitlistQuery): WaitlistStore {
+function anonStore(db: WaitlistQuery, secret: string): WaitlistStore {
+  const proof = (action: WaitlistProofAction, email: string) => waitlistDbProof(action, email, secret);
   return {
     consumeQuota(ip, limits) {
       return db
@@ -103,7 +105,10 @@ function anonStore(db: WaitlistQuery): WaitlistStore {
       return "unavailable";
     },
     async state(email) {
-      const { data, error } = await db.rpc("waitlist_signup_state", { p_email: email });
+      const { data, error } = await db.rpc("waitlist_signup_state", {
+        p_email: email,
+        p_proof: proof("state", email),
+      });
       if (error) {
         if (classifyWaitlistRpcError(error, "waitlist_signup_state") === "missing") {
           return "missing-function";
@@ -117,7 +122,11 @@ function anonStore(db: WaitlistQuery): WaitlistStore {
       return "unavailable";
     },
     async reopen(email, source) {
-      const { data, error } = await db.rpc("reopen_waitlist", { p_email: email, p_source: source });
+      const { data, error } = await db.rpc("reopen_waitlist", {
+        p_email: email,
+        p_source: source,
+        p_proof: proof("reopen", email),
+      });
       if (error) {
         if (classifyWaitlistRpcError(error, "reopen_waitlist") === "missing") {
           return "missing-function";
@@ -128,7 +137,10 @@ function anonStore(db: WaitlistQuery): WaitlistStore {
       return data === "ok" ? "ok" : "unavailable";
     },
     async confirm(email) {
-      const { data, error } = await db.rpc("confirm_waitlist", { p_email: email });
+      const { data, error } = await db.rpc("confirm_waitlist", {
+        p_email: email,
+        p_proof: proof("confirm", email),
+      });
       if (error) {
         if (classifyWaitlistRpcError(error, "confirm_waitlist") === "missing") {
           return "missing-function";
@@ -147,7 +159,10 @@ function anonStore(db: WaitlistQuery): WaitlistStore {
       return "unavailable";
     },
     async unsubscribe(email) {
-      const { data, error } = await db.rpc("unsubscribe_waitlist", { p_email: email });
+      const { data, error } = await db.rpc("unsubscribe_waitlist", {
+        p_email: email,
+        p_proof: proof("unsub", email),
+      });
       if (error) {
         if (classifyWaitlistRpcError(error, "unsubscribe_waitlist") === "missing") {
           return "missing-function";
@@ -167,8 +182,8 @@ function rowsOf(data: unknown): unknown[] {
   return Array.isArray(data) ? data : [];
 }
 
-function serviceWrites(admin: WaitlistQuery, session: WaitlistQuery): WaitlistStore {
-  const base = anonStore(session);
+function serviceWrites(admin: WaitlistQuery, session: WaitlistQuery, secret: string): WaitlistStore {
+  const base = anonStore(session, secret);
   return {
     consumeQuota: (ip, limits) => base.consumeQuota(ip, limits),
     insert: (email, source) => base.insert(email, source),
@@ -250,15 +265,16 @@ function serviceWrites(admin: WaitlistQuery, session: WaitlistQuery): WaitlistSt
 
 export async function createWaitlistStore(env: Env = process.env): Promise<WaitlistStore> {
   const session = asQuery(await createClient());
+  const secret = env.WAITLIST_SIGNING_SECRET?.trim() ?? "";
   const key = serviceRoleKey(env);
   const url = env.NEXT_PUBLIC_SUPABASE_URL?.trim();
   if (!key || !url) {
-    return anonStore(session);
+    return anonStore(session, secret);
   }
   const admin = asQuery(
     createAdminClient(url, key, {
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     }),
   );
-  return serviceWrites(admin, session);
+  return serviceWrites(admin, session, secret);
 }

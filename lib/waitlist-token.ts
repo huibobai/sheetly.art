@@ -1,6 +1,22 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { normalizeWaitlistEmail } from "./waitlist";
 
+export const WAITLIST_PROOF_ACTIONS = ["state", "confirm", "unsub", "reopen"] as const;
+export type WaitlistProofAction = (typeof WAITLIST_PROOF_ACTIONS)[number];
+
+/**
+ * Lowercase hex HMAC-SHA256.
+ * Key is the secret's UTF-8 bytes. Message is `db|<action>|<email>` after
+ * lower(btrim), matching:
+ * encode(extensions.hmac('db|' || action || '|' || v_email, secret, 'sha256'), 'hex')
+ */
+export function waitlistDbProof(action: WaitlistProofAction, email: string, secret: string): string {
+  const normalized = email.trim().toLowerCase();
+  return createHmac("sha256", Buffer.from(secret, "utf8"))
+    .update(Buffer.from(`db|${action}|${normalized}`, "utf8"))
+    .digest("hex");
+}
+
 export const CONFIRM_TTL_SECONDS = 7 * 24 * 60 * 60;
 
 export function clockMs(): number {

@@ -27,20 +27,23 @@ function emailKey(email: string): string {
   return createHash("sha256").update(email).digest("base64url").slice(0, 22);
 }
 
+function paragraph(text: string): string {
+  return `<p style="margin:0 0 14px;font-size:16px;line-height:1.5;">${escapeHtml(text)}</p>`;
+}
+
 function documentHtml(input: {
   title: string;
   preheader: string;
-  heading: string;
-  paragraphs: string[];
-  action?: { href: string; label: string };
+  before: string[];
+  action?: { href: string; label: string; button: boolean };
+  after: string[];
   unsubscribeUrl: string;
 }): string {
   const action = input.action
-    ? `<p style="margin:28px 0;"><a href="${escapeHtml(input.action.href)}" style="display:inline-block;background:#c4234a;color:#fffaf6;padding:14px 22px;border-radius:999px;font-weight:700;text-decoration:none;border:2px solid #241c33;">${escapeHtml(input.action.label)}</a></p>`
+    ? input.action.button
+      ? `<p style="margin:28px 0 8px;"><a href="${escapeHtml(input.action.href)}" style="display:inline-block;background:#c4234a;color:#fffaf6;padding:14px 22px;border-radius:999px;font-weight:700;text-decoration:none;border:2px solid #241c33;">${escapeHtml(input.action.label)}</a></p><p style="margin:0 0 14px;font-size:14px;line-height:1.5;"><a href="${escapeHtml(input.action.href)}">${escapeHtml(input.action.href)}</a></p>`
+      : `<p style="margin:28px 0 8px;font-size:16px;line-height:1.5;"><a href="${escapeHtml(input.action.href)}">${escapeHtml(input.action.label)}</a></p><p style="margin:0 0 14px;font-size:14px;line-height:1.5;"><a href="${escapeHtml(input.action.href)}">${escapeHtml(input.action.href)}</a></p>`
     : "";
-  const paragraphs = input.paragraphs
-    .map((paragraph) => `<p style="margin:0 0 14px;font-size:16px;line-height:1.5;">${escapeHtml(paragraph)}</p>`)
-    .join("");
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -52,9 +55,9 @@ function documentHtml(input: {
 <div style="display:none;max-height:0;overflow:hidden;">${escapeHtml(input.preheader)}</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;margin:0 auto;background:#fffaf3;border:2px solid #241c33;border-radius:18px;">
 <tr><td style="padding:32px 28px;">
-<h1 style="margin:0 0 16px;font-size:28px;line-height:1.15;font-family:'Trebuchet MS','Segoe UI',sans-serif;">${escapeHtml(input.heading)}</h1>
-${paragraphs}
+${input.before.map(paragraph).join("")}
 ${action}
+${input.after.map(paragraph).join("")}
 <p style="margin:28px 0 0;font-size:13px;line-height:1.5;color:#5c5670;">${escapeHtml(EMAIL_FOOTER)} <a href="${escapeHtml(input.unsubscribeUrl)}" style="color:#5c5670;">Unsubscribe</a></p>
 </td></tr>
 </table>
@@ -69,23 +72,22 @@ export function confirmMessage(input: {
   oneClickUrl: string;
   nowMs: number;
 }): WaitlistOutbound {
-  const heading = "Confirm your spot";
-  const body = "You asked us to email you when Sheetly opens. Use the button and you're on the list.";
-  const ignore = "If you didn't ask for this, you can ignore this email.";
+  const intro = "Thanks for your interest in Sheetly. Please confirm your email so we can let you know when we open:";
+  const ignore = "If you didn't sign up, ignore this email and you won't hear from us again.";
   const minute = Math.floor(input.nowMs / 60_000);
   return {
     kind: "confirm",
     to: input.to,
-    subject: "Confirm your spot",
+    subject: "Confirm your email for Sheetly",
     html: documentHtml({
-      title: "Confirm your spot",
-      preheader: "One click and we'll email you when Sheetly opens.",
-      heading,
-      paragraphs: [body, ignore],
-      action: { href: input.confirmUrl, label: "Confirm my spot" },
+      title: "Confirm your email for Sheetly",
+      preheader: "One click and you're on the list.",
+      before: ["Hi there,", intro],
+      action: { href: input.confirmUrl, label: "Confirm my spot", button: true },
+      after: [ignore, "Sheetly"],
       unsubscribeUrl: input.unsubscribeUrl,
     }),
-    text: `${heading}\n\n${body}\n\nConfirm my spot\n${input.confirmUrl}\n\n${ignore}\n\n${EMAIL_FOOTER}\n${input.unsubscribeUrl}\n`,
+    text: `Hi there,\n\n${intro}\n\nConfirm my spot\n${input.confirmUrl}\n\n${ignore}\n\nSheetly\n\n${EMAIL_FOOTER}\n${input.unsubscribeUrl}\n`,
     idempotencyKey: `waitlist-confirm/${emailKey(input.to)}/${minute}`,
     oneClickUrl: input.oneClickUrl,
   };
@@ -96,22 +98,24 @@ export function welcomeMessage(input: {
   unsubscribeUrl: string;
   oneClickUrl: string;
 }): WaitlistOutbound {
-  const heading = "You're on the list";
-  const thanks = "Thanks for confirming. We'll email you when Sheetly opens.";
-  const next = "Until then, try the sticker maker and print a sheet at home.";
+  const confirmed = "You're confirmed. When Sheetly opens, you'll be among the first to hear about it.";
+  const what =
+    "Here's what Sheetly does: you upload a photo, pick a style, and get a sheet of stickers made from it. Pets, people you love, places you've been, whatever makes you smile.";
+  const until =
+    "Until then we'll send the occasional idea for photos that make great stickers. No spam, and you can leave whenever you like.";
   return {
     kind: "welcome",
     to: input.to,
-    subject: "You're on the list",
+    subject: "You're on the Sheetly list",
     html: documentHtml({
-      title: "You're on the list",
-      preheader: "We'll email you when Sheetly opens.",
-      heading,
-      paragraphs: [thanks, next],
-      action: { href: STICKER_MAKER_URL, label: "Try the sticker maker" },
+      title: "You're on the Sheetly list",
+      preheader: "We'll email you when we open.",
+      before: ["Hi there,", confirmed, what, until],
+      action: { href: STICKER_MAKER_URL, label: "try the sticker maker", button: false },
+      after: ["Sheetly"],
       unsubscribeUrl: input.unsubscribeUrl,
     }),
-    text: `${heading}\n\n${thanks}\n\n${next}\n${STICKER_MAKER_URL}\n\n${EMAIL_FOOTER}\n${input.unsubscribeUrl}\n`,
+    text: `Hi there,\n\n${confirmed}\n\n${what}\n\n${until}\n\ntry the sticker maker\n${STICKER_MAKER_URL}\n\nSheetly\n\n${EMAIL_FOOTER}\n${input.unsubscribeUrl}\n`,
     idempotencyKey: `waitlist-welcome/${emailKey(input.to)}`,
     oneClickUrl: input.oneClickUrl,
   };
