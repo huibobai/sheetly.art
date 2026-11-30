@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --test \"tests/*.test.mjs\""
+    "test": "node --import ./tests/register.mjs --test \"tests/*.test.mjs\""
   },
   "dependencies": {
     "@fal-ai/client": "^1.10.1",

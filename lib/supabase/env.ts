@@ -14,6 +14,12 @@
  * - PRELAUNCH_MODE (optional server fallback when the public variable is blank)
  * - NEXT_PUBLIC_SITE_URL (optional absolute origin for sitemap.xml)
  * - WAITLIST_IP_PER_MINUTE_LIMIT / WAITLIST_IP_DAILY_LIMIT (signup attempts per IP)
+ * Waitlist mail (server only, required before the pop-up or confirm links work):
+ * - RESEND_API_KEY
+ * - WAITLIST_SIGNING_SECRET
+ * - RESEND_FROM (optional, default Sheetly <hello@send.sheetly.art>)
+ * - NEXT_PUBLIC_POPUP_ENABLED (optional; 0 or false hides the pop-up)
+ * - SUPABASE_SECRET_KEY or SUPABASE_SERVICE_ROLE_KEY (optional service role)
  */
 
 export function supabaseUrl() {

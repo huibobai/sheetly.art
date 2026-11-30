@@ -1,11 +1,15 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { Fredoka, Geist } from "next/font/google";
+import { connection } from "next/server";
 import { Analytics } from "@vercel/analytics/next";
 import { AuthProvider } from "@/components/AuthProvider";
+import { ExitPopup } from "@/components/ExitPopup";
 import { Header } from "@/components/Header";
 import { PrelaunchBanner } from "@/components/PrelaunchBanner";
 import { SiteFooter } from "@/components/SiteFooter";
 import { isPrelaunch, layoutRobots } from "@/lib/launch";
+import { isPopupEnabled } from "@/lib/popup";
 import "./globals.css";
 
 const geist = Geist({
@@ -20,6 +24,11 @@ const display = Fredoka({
 });
 
 const prelaunch = isPrelaunch();
+
+async function PopupGate() {
+  await connection();
+  return <ExitPopup enabled={isPopupEnabled(process.env)} />;
+}
 
 export const metadata: Metadata = {
   title: "sheetly.art · Turn any photo into a sticker sheet",
@@ -41,6 +50,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <Header />
           <main>{children}</main>
           <SiteFooter />
+          <Suspense fallback={null}>
+            <PopupGate />
+          </Suspense>
         </AuthProvider>
         <Analytics />
       </body>

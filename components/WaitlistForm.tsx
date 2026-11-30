@@ -2,7 +2,14 @@
 
 import Link from "next/link";
 import { useRef, useState, type FormEvent } from "react";
-import { WAITLIST_CONSENT_LABEL, WAITLIST_UNAVAILABLE, type WaitlistSource } from "@/lib/waitlist";
+import { rememberSubscribedBrowser } from "@/components/PopupMemory";
+import {
+  WAITLIST_CHECK_INBOX_BODY,
+  WAITLIST_CHECK_INBOX_TITLE,
+  WAITLIST_CONSENT_LABEL,
+  WAITLIST_UNAVAILABLE,
+  type WaitlistSource,
+} from "@/lib/waitlist";
 
 export function WaitlistForm({ source }: { source: WaitlistSource }) {
   const [email, setEmail] = useState("");
@@ -32,9 +39,14 @@ export function WaitlistForm({ source }: { source: WaitlistSource }) {
         }),
       });
       const data = (await response.json().catch(() => null)) as { message?: unknown } | null;
+      if (response.ok) {
+        rememberSubscribedBrowser();
+        setStatus("done");
+        return;
+      }
       const text = typeof data?.message === "string" && data.message ? data.message : WAITLIST_UNAVAILABLE;
       setMessage(text);
-      setStatus(response.ok ? "done" : "error");
+      setStatus("error");
     } catch {
       setMessage(WAITLIST_UNAVAILABLE);
       setStatus("error");
@@ -45,9 +57,10 @@ export function WaitlistForm({ source }: { source: WaitlistSource }) {
 
   if (status === "done") {
     return (
-      <p role="status" className="lead">
-        {message}
-      </p>
+      <div role="status" className="stack">
+        <p className="prelaunch-badge">{WAITLIST_CHECK_INBOX_TITLE}</p>
+        <p className="lead">{WAITLIST_CHECK_INBOX_BODY}</p>
+      </div>
     );
   }
 

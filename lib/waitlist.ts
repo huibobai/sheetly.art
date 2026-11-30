@@ -1,24 +1,30 @@
 /**
- * Waitlist signups for pre-launch. No mail is sent from this app.
+ * Waitlist signups for pre-launch.
  *
- * Per-IP windows match the guest AI limits: 6 attempts a minute and 9 a day
- * (`GUEST_IP_PER_MINUTE_LIMIT` / `GUEST_IP_DAILY_LIMIT` in lib/generation-quota.ts).
- * `evaluateWaitlistUsage` is the same window rule, so tests can run without a database.
- * The route also calls `consume_waitlist_ip_quota` when that function exists.
+ * The route stores the address, then sends a confirm email. A person is on the
+ * list only after they open that link. Per-IP windows match the guest AI limits:
+ * 6 attempts a minute and 9 a day. `evaluateWaitlistUsage` is the same window
+ * rule, so tests can run without a database. The route also calls
+ * `consume_waitlist_ip_quota` when that function exists.
  */
 
 export const WAITLIST_CONSENT_LABEL = "Email me when Sheetly opens. Unsubscribe anytime.";
+export const WAITLIST_CHECK_INBOX_TITLE = "Check your inbox";
+export const WAITLIST_CHECK_INBOX_BODY =
+  "We sent you a link to confirm your email. Click it and you're on the list.";
+export const WAITLIST_CHECK_INBOX = `${WAITLIST_CHECK_INBOX_TITLE}. ${WAITLIST_CHECK_INBOX_BODY}`;
+/** Earlier single-step reply. The API now returns `WAITLIST_CHECK_INBOX` for every accepted signup. */
 export const WAITLIST_SAVED = "You're on the list. We'll email you when Sheetly opens.";
 export const WAITLIST_DUPLICATE = "That email is already on the list.";
 export const WAITLIST_MISSING = "The waitlist isn't ready yet. Please try again later.";
-export const WAITLIST_UNAVAILABLE = "We couldn't save that email. Please try again.";
-export const WAITLIST_INVALID_EMAIL = "Enter a valid email address.";
+export const WAITLIST_UNAVAILABLE = "Something went wrong. Please try again.";
+export const WAITLIST_INVALID_EMAIL = "That email doesn't look right. Mind checking it?";
 export const WAITLIST_NEED_CONSENT = "Tick the box to get an email when Sheetly opens.";
 export const WAITLIST_BAD_REQUEST = "That signup couldn't be accepted.";
 export const WAITLIST_RATE_LIMIT = "That's a lot of signups from this network. Wait a bit, then try again.";
 export const WAITLIST_CLOSED = "Sheetly is open. There is no waitlist to join.";
 
-export const WAITLIST_SOURCES = ["homepage", "waitlist"] as const;
+export const WAITLIST_SOURCES = ["homepage", "waitlist", "popup"] as const;
 export type WaitlistSource = (typeof WAITLIST_SOURCES)[number];
 
 export const DEFAULT_WAITLIST_IP_PER_MINUTE = 6;
@@ -65,7 +71,7 @@ export function normalizeWaitlistEmail(raw: unknown): string | null {
 }
 
 export function parseWaitlistSource(raw: unknown): WaitlistSource | null {
-  if (raw === "homepage" || raw === "waitlist") {
+  if (raw === "homepage" || raw === "waitlist" || raw === "popup") {
     return raw;
   }
   return null;
@@ -194,6 +200,22 @@ export function interpretWaitlistQuota(data: unknown): WaitlistDecision {
 }
 
 type DbError = { code?: string; message?: string };
+
+export function classifyWaitlistRpcError(error: DbError, fn: string): "missing" | "unavailable" {
+  const code = error.code ?? "";
+  const message = (error.message ?? "").toLowerCase();
+  const name = fn.toLowerCase();
+  if (
+    code === "PGRST202" ||
+    code === "42883" ||
+    code === "42703" ||
+    (message.includes(name) &&
+      (message.includes("does not exist") || message.includes("schema cache") || message.includes("could not find")))
+  ) {
+    return "missing";
+  }
+  return "unavailable";
+}
 
 export function classifyWaitlistQuotaError(error: DbError): "missing" | "unavailable" {
   const code = error.code ?? "";
