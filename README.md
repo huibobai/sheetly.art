@@ -52,7 +52,9 @@ Optional:
 - `NEXT_PUBLIC_SITE_URL` — origin written into `sitemap.xml` (default `https://sheetly.art`). A server-only `SITE_URL` is used when the public variable is blank. While pre-launch is on, `robots.txt` does not point at the sitemap.
 - `WAITLIST_IP_PER_MINUTE_LIMIT` (6) and `WAITLIST_IP_DAILY_LIMIT` (9) — waitlist attempts per IP, same idea as the guest IP caps
 
-The homepage and `/waitlist` post to `/api/waitlist`. Rows go in `public.waitlist` (email, created_at, source, consent). The route does not send email. Apply `supabase/migrations/20261112090000_create_waitlist.sql` on staging first. Production only with Huibo's OK. Until that file has been run, the form answers that the waitlist is not ready yet.
+The homepage, `/waitlist`, and the exit-intent pop-up post to `/api/waitlist`. Rows go in `public.waitlist` (email, created_at, source, consent, and after the double opt-in migration, `confirmed_at` and `unsubscribed_at`). A signup sends a confirm email. The address is on the list only after that link is opened. Apply `supabase/migrations/20261112090000_create_waitlist.sql` and then `supabase/migrations/20261130143000_waitlist_double_opt_in.sql` on staging first. Production only with Huibo's OK. Until those files have been run, the form answers that the waitlist is not ready yet.
+
+The pop-up is on unless `NEXT_PUBLIC_POPUP_ENABLED` is `0` or `false` (that public value is read at build time). It also stays off when `RESEND_API_KEY` or `WAITLIST_SIGNING_SECRET` is missing, or when pre-launch mode is off. Set `RESEND_FROM` to change the sender; the default is `Sheetly <hello@send.sheetly.art>`. `SUPABASE_SECRET_KEY` (or `SUPABASE_SERVICE_ROLE_KEY`) is optional. When it is unset, confirm and unsubscribe go through SQL functions in the double opt-in migration.
 
 No checkout exists yet. `assertNotPrelaunch()` in `lib/launch.ts` is the guard to call at the start of a future order route. While pre-launch is on, `/order`, `/checkout`, and those paths under `/api` respond with “Opening soon”.
 
