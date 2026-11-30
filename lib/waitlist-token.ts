@@ -1,17 +1,27 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { normalizeWaitlistEmail } from "./waitlist";
 
-export const WAITLIST_PROOF_ACTIONS = ["state", "confirm", "unsub", "reopen"] as const;
+export const WAITLIST_PROOF_ACTIONS = [
+  "state",
+  "confirm",
+  "unsub",
+  "reopen",
+  "due",
+  "mark",
+  "confirm_send",
+  "confirm_release",
+] as const;
 export type WaitlistProofAction = (typeof WAITLIST_PROOF_ACTIONS)[number];
 
 /**
  * Lowercase hex HMAC-SHA256.
- * Key is the secret's UTF-8 bytes. Message is `db|<action>|<email>` after
- * lower(btrim), matching:
- * encode(extensions.hmac('db|' || action || '|' || v_email, secret, 'sha256'), 'hex')
+ * Key is the secret's UTF-8 bytes. Message is `db|<action>|<subject>` after
+ * trim and lower, matching:
+ * encode(extensions.hmac('db|' || action || '|' || subject, secret, 'sha256'), 'hex')
+ * Subject is the email, a step (`1` or `2` for due), or `<step>|<email>` for mark.
  */
-export function waitlistDbProof(action: WaitlistProofAction, email: string, secret: string): string {
-  const normalized = email.trim().toLowerCase();
+export function waitlistDbProof(action: WaitlistProofAction, subject: string, secret: string): string {
+  const normalized = subject.trim().toLowerCase();
   return createHmac("sha256", Buffer.from(secret, "utf8"))
     .update(Buffer.from(`db|${action}|${normalized}`, "utf8"))
     .digest("hex");

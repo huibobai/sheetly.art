@@ -4,6 +4,7 @@ import { createClient } from "./supabase/server";
 import { classifyWaitlistRpcError, classifyWaitlistWriteError } from "./waitlist";
 import type { WaitlistMembership, WaitlistStore } from "./waitlist-flow";
 import { waitlistDbProof, type WaitlistProofAction } from "./waitlist-token";
+import type { WelcomeSeriesStep } from "./welcome-series";
 
 type PostgrestError = { code?: string; message?: string };
 
@@ -76,8 +77,38 @@ function quotaFromRpc(data: unknown, error: PostgrestError | null): Awaited<Retu
   return { allowed: false, reason: "unavailable" };
 }
 
+function emailsFromRpc(data: unknown): string[] | null {
+  if (data == null) {
+    return [];
+  }
+  if (!Array.isArray(data)) {
+    return null;
+  }
+  const emails: string[] = [];
+  for (const item of data) {
+    if (typeof item === "string") {
+      emails.push(item);
+      continue;
+    }
+    if (item && typeof item === "object" && typeof (item as { email?: unknown }).email === "string") {
+      emails.push((item as { email: string }).email);
+      continue;
+    }
+    return null;
+  }
+  return emails;
+}
+
+function missingColumn(error: PostgrestError | null, column: string): boolean {
+  if (!error) {
+    return false;
+  }
+  const message = (error.message ?? "").toLowerCase();
+  return error.code === "42703" || (message.includes(column) && message.includes("does not exist"));
+}
+
 function anonStore(db: WaitlistQuery, secret: string): WaitlistStore {
-  const proof = (action: WaitlistProofAction, email: string) => waitlistDbProof(action, email, secret);
+  const proof = (action: WaitlistProofAction, subject: string) => waitlistDbProof(action, subject, secret);
   return {
     consumeQuota(ip, limits) {
       return db
@@ -175,6 +206,78 @@ function anonStore(db: WaitlistQuery, secret: string): WaitlistStore {
       }
       return "unavailable";
     },
+    async claimConfirmSend(email, nowMs) {
+      if (!Number.isFinite(nowMs)) {
+        return "unavailable";
+      }
+      const { data, error } = await db.rpc("claim_waitlist_confirm_send", {
+        p_email: email,
+        p_proof: proof("confirm_send", email),
+      });
+      if (error) {
+        if (classifyWaitlistRpcError(error, "claim_waitlist_confirm_send") === "missing") {
+          return "missing-function";
+        }
+        console.error("waitlist: confirm send claim failed", error.message);
+        return "unavailable";
+      }
+      if (data === "send" || data === "wait" || data === "missing") {
+        return data;
+      }
+      return "unavailable";
+    },
+    async releaseConfirmSend(email) {
+      const { data, error } = await db.rpc("release_waitlist_confirm_send", {
+        p_email: email,
+        p_proof: proof("confirm_release", email),
+      });
+      if (error) {
+        if (classifyWaitlistRpcError(error, "release_waitlist_confirm_send") === "missing") {
+          return "missing-function";
+        }
+        console.error("waitlist: confirm stamp release failed", error.message);
+        return "unavailable";
+      }
+      return data === "ok" ? "ok" : "unavailable";
+    },
+    async dueWelcome(step: WelcomeSeriesStep, limit: number) {
+      const { data, error } = await db.rpc("waitlist_due_welcome", {
+        p_step: step,
+        p_limit: limit,
+        p_proof: proof("due", String(step)),
+      });
+      if (error) {
+        if (classifyWaitlistRpcError(error, "waitlist_due_welcome") === "missing") {
+          return { ok: false, reason: "missing-function" };
+        }
+        console.error("welcome series: due lookup failed", error.message);
+        return { ok: false, reason: "unavailable" };
+      }
+      const emails = emailsFromRpc(data);
+      if (!emails) {
+        console.error("welcome series: due lookup failed");
+        return { ok: false, reason: "unavailable" };
+      }
+      return { ok: true, emails };
+    },
+    async markWelcomeSent(email, step: WelcomeSeriesStep) {
+      const { data, error } = await db.rpc("mark_welcome_sent", {
+        p_email: email,
+        p_step: step,
+        p_proof: proof("mark", `${step}|${email}`),
+      });
+      if (error) {
+        if (classifyWaitlistRpcError(error, "mark_welcome_sent") === "missing") {
+          return "missing-function";
+        }
+        console.error("welcome series: mark failed", error.message);
+        return "unavailable";
+      }
+      if (data === "marked" || data === "already" || data === "skipped") {
+        return data;
+      }
+      return "unavailable";
+    },
   };
 }
 
@@ -187,6 +290,10 @@ function serviceWrites(admin: WaitlistQuery, session: WaitlistQuery, secret: str
   return {
     consumeQuota: (ip, limits) => base.consumeQuota(ip, limits),
     insert: (email, source) => base.insert(email, source),
+    claimConfirmSend: (email, nowMs) => base.claimConfirmSend(email, nowMs),
+    releaseConfirmSend: (email) => base.releaseConfirmSend(email),
+    dueWelcome: (step, limit) => base.dueWelcome(step, limit),
+    markWelcomeSent: (email, step) => base.markWelcomeSent(email, step),
     async state(email) {
       const read = await admin.from("waitlist").select("confirmed_at, unsubscribed_at").eq("email", email).maybeSingle();
       if (read.error) {
@@ -200,11 +307,15 @@ function serviceWrites(admin: WaitlistQuery, session: WaitlistQuery, secret: str
       if (read.error || !read.data?.unsubscribed_at) {
         return "unavailable";
       }
-      const updated = await admin
+      const basePatch = { unsubscribed_at: null, confirmed_at: null, consent: true, source };
+      let updated = await admin
         .from("waitlist")
-        .update({ unsubscribed_at: null, confirmed_at: null, consent: true, source })
+        .update({ ...basePatch, confirm_sent_at: null })
         .eq("email", email)
         .select("email");
+      if (updated.error && missingColumn(updated.error, "confirm_sent_at")) {
+        updated = await admin.from("waitlist").update(basePatch).eq("email", email).select("email");
+      }
       if (updated.error) {
         console.error("waitlist: reopen failed", updated.error.message);
         return "unavailable";

@@ -41,6 +41,20 @@ export type WaitlistStore = {
     email: string,
   ): Promise<"newly" | "already" | "missing" | "unsubscribed" | "missing-function" | "unavailable">;
   unsubscribe(email: string): Promise<"ok" | "missing" | "missing-function" | "unavailable">;
+  /** Stamp confirm_sent_at when an unconfirmed address may be mailed again. Database clock wins in production. */
+  claimConfirmSend(
+    email: string,
+    nowMs: number,
+  ): Promise<"send" | "wait" | "missing" | "missing-function" | "unavailable">;
+  releaseConfirmSend(email: string): Promise<"ok" | "missing-function" | "unavailable">;
+  dueWelcome(
+    step: 1 | 2,
+    limit: number,
+  ): Promise<{ ok: true; emails: string[] } | { ok: false; reason: "missing-function" | "unavailable" }>;
+  markWelcomeSent(
+    email: string,
+    step: 1 | 2,
+  ): Promise<"marked" | "already" | "skipped" | "missing-function" | "unavailable">;
 };
 
 export type WaitlistDeps = {
@@ -100,6 +114,27 @@ async function readRecord(request: Request): Promise<Record<string, unknown> | "
   } catch {
     return "bad";
   }
+}
+
+async function finishConfirm(email: string, deps: WaitlistDeps): Promise<Response> {
+  const claim = await deps.store.claimConfirmSend(email, deps.nowMs);
+  if (claim === "wait") {
+    return checkInbox();
+  }
+  if (claim === "unavailable" || claim === "missing") {
+    return json({ ok: false, message: WAITLIST_UNAVAILABLE }, 503);
+  }
+  const sent = await sendConfirm(email, deps);
+  if (sent) {
+    return checkInbox();
+  }
+  if (claim === "send") {
+    const released = await deps.store.releaseConfirmSend(email);
+    if (released !== "ok") {
+      console.error("waitlist: confirm stamp release failed");
+    }
+  }
+  return json({ ok: false, message: WAITLIST_UNAVAILABLE }, 503);
 }
 
 async function sendConfirm(email: string, deps: WaitlistDeps): Promise<boolean> {
@@ -191,8 +226,7 @@ export async function handleWaitlistPost(request: Request, deps: WaitlistDeps): 
   }
 
   if (inserted === "inserted") {
-    const sent = await sendConfirm(email, deps);
-    return sent ? checkInbox() : json({ ok: false, message: WAITLIST_UNAVAILABLE }, 503);
+    return finishConfirm(email, deps);
   }
 
   const state = await deps.store.state(email);
@@ -216,8 +250,7 @@ export async function handleWaitlistPost(request: Request, deps: WaitlistDeps): 
     }
   }
 
-  const sent = await sendConfirm(email, deps);
-  return sent ? checkInbox() : json({ ok: false, message: WAITLIST_UNAVAILABLE }, 503);
+  return finishConfirm(email, deps);
 }
 
 export async function confirmWaitlistAddress(input: {

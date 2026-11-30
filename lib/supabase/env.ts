@@ -18,6 +18,7 @@
  * - RESEND_API_KEY
  * - WAITLIST_SIGNING_SECRET
  * - RESEND_FROM (optional, default Sheetly <hello@send.sheetly.art>)
+ * - CRON_SECRET (server only; Vercel Cron sends it as a Bearer token)
  * - NEXT_PUBLIC_POPUP_ENABLED (optional; 0 or false hides the pop-up)
  * - SUPABASE_SECRET_KEY or SUPABASE_SERVICE_ROLE_KEY (optional service role)
  */

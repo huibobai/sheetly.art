@@ -9,6 +9,7 @@ import {
   sendWaitlistEmail,
   welcomeMessage,
 } from "../lib/waitlist-email.ts";
+import { confirmResendAllowed } from "../lib/welcome-series.ts";
 import { confirmWaitlistAddress, handleWaitlistPost, unsubscribeWaitlistAddress } from "../lib/waitlist-flow.ts";
 import {
   confirmPath,
@@ -73,6 +74,7 @@ function memoryStore(seed = {}) {
       }
       row.unsubscribed = false;
       row.confirmed = false;
+      row.confirmSentAt = null;
       row.source = source;
       return "ok";
     },
@@ -99,6 +101,36 @@ function memoryStore(seed = {}) {
       }
       row.unsubscribed = true;
       return "ok";
+    },
+    async claimConfirmSend(address, nowMs) {
+      calls.push(["claim", address]);
+      const row = rows.get(address);
+      if (!row) {
+        return "missing";
+      }
+      if (row.confirmed || row.unsubscribed) {
+        return "unavailable";
+      }
+      if (!confirmResendAllowed(row.confirmSentAt ?? null, nowMs)) {
+        return "wait";
+      }
+      row.confirmSentAt = nowMs;
+      return "send";
+    },
+    async releaseConfirmSend(address) {
+      calls.push(["release", address]);
+      const row = rows.get(address);
+      if (!row || row.confirmed || row.unsubscribed) {
+        return "unavailable";
+      }
+      row.confirmSentAt = null;
+      return "ok";
+    },
+    async dueWelcome() {
+      return { ok: true, emails: [] };
+    },
+    async markWelcomeSent() {
+      return "skipped";
     },
   };
 }
@@ -380,7 +412,8 @@ test("resend requests carry text, html, and one-click unsubscribe headers", asyn
   const visible = `${message.subject}\n${message.html}\n${message.text}\n${welcome.subject}\n${welcome.html}\n${welcome.text}`;
   assert.match(visible, new RegExp(EMAIL_FOOTER.replace("·", "\\·")));
   assert.doesNotMatch(visible, /fal|supabase|resend|vercel|flux|discount|countdown|coupon|\bcode\b/i);
-  assert.match(welcome.html, /try the sticker maker/);
+  assert.match(welcome.html, /Try the sticker maker/);
+  assert.doesNotMatch(welcome.html, />try the sticker maker</);
   assert.match(welcome.subject, /You're on the Sheetly list/);
   assert.match(message.html, /One click and you're on the list\./);
   assert.match(welcome.text, /www\.sheetly\.art/);
