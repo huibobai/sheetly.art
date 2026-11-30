@@ -6,7 +6,7 @@ export const STICKER_MAKER_URL = "https://www.sheetly.art";
 export const EMAIL_FOOTER = "Sheetly · Unsubscribe anytime.";
 
 export type WaitlistOutbound = {
-  kind: "confirm" | "welcome";
+  kind: "confirm" | "welcome" | "series-1" | "series-2";
   to: string;
   subject: string;
   html: string;
@@ -111,12 +111,70 @@ export function welcomeMessage(input: {
       title: "You're on the Sheetly list",
       preheader: "We'll email you when we open.",
       before: ["Hi there,", confirmed, what, until],
-      action: { href: STICKER_MAKER_URL, label: "try the sticker maker", button: false },
+      action: { href: STICKER_MAKER_URL, label: "Try the sticker maker", button: false },
       after: ["Sheetly"],
       unsubscribeUrl: input.unsubscribeUrl,
     }),
-    text: `Hi there,\n\n${confirmed}\n\n${what}\n\n${until}\n\ntry the sticker maker\n${STICKER_MAKER_URL}\n\nSheetly\n\n${EMAIL_FOOTER}\n${input.unsubscribeUrl}\n`,
+    text: `Hi there,\n\n${confirmed}\n\n${what}\n\n${until}\n\nTry the sticker maker\n${STICKER_MAKER_URL}\n\nSheetly\n\n${EMAIL_FOOTER}\n${input.unsubscribeUrl}\n`,
     idempotencyKey: `waitlist-welcome/${emailKey(input.to)}`,
+    oneClickUrl: input.oneClickUrl,
+  };
+}
+
+const SERIES_COPY = {
+  1: {
+    subject: "How a photo becomes a sticker sheet",
+    preview: "Three steps, no design skills needed.",
+    lines: [
+      "Hi there,",
+      "Here's what making a sheet on Sheetly will look like:",
+      "1. Upload a photo. A clear shot with one main subject works best, like your dog mid-zoomie or a favorite mug.",
+      "2. Pick a style, from cartoon to watercolor to pixel art.",
+      "3. Get your sheet. Each sticker comes with a cut line around it, ready to print.",
+      "A tip for now: start saving photos with good light and a simple background. They make the cleanest stickers.",
+      "We'll let you know when you can try it yourself.",
+      "Sheetly",
+    ],
+  },
+  2: {
+    subject: "Which style fits your photo?",
+    preview: "A few pairings to try when we open.",
+    lines: [
+      "Hi there,",
+      "One photo can look very different depending on the style you pick. Some pairings to try:",
+      "- Pets: Cartoon or Clay for a bold, playful look.",
+      "- Kids' drawings or doodles: Outline or Sketch to keep their lines.",
+      "- Travel photos: Watercolor for soft, postcard-like stickers.",
+      "- Favorite snacks and objects: Pixel Art for a retro feel.",
+      "- Couples and friends: Kawaii or Anime for a cute, expressive version.",
+      "Only use photos you took yourself or have permission to use, and please don't upload logos, characters or famous people.",
+      "We'll email you when Sheetly opens.",
+      "Sheetly",
+    ],
+  },
+} as const;
+
+/** Brand email 1 (about day 3) or 2 (about day 10). Same shell as the other waitlist mail. */
+export function seriesMessage(input: {
+  step: 1 | 2;
+  to: string;
+  unsubscribeUrl: string;
+  oneClickUrl: string;
+}): WaitlistOutbound {
+  const copy = SERIES_COPY[input.step];
+  return {
+    kind: input.step === 1 ? "series-1" : "series-2",
+    to: input.to,
+    subject: copy.subject,
+    html: documentHtml({
+      title: copy.subject,
+      preheader: copy.preview,
+      before: [...copy.lines],
+      after: [],
+      unsubscribeUrl: input.unsubscribeUrl,
+    }),
+    text: `${copy.lines.join("\n\n")}\n\n${EMAIL_FOOTER}\n${input.unsubscribeUrl}\n`,
+    idempotencyKey: `waitlist-series-${input.step}/${emailKey(input.to)}`,
     oneClickUrl: input.oneClickUrl,
   };
 }

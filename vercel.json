@@ -1,5 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "crons": [
+    {
+      "path": "/api/cron/welcome-series",
+      "schedule": "0 1 * * *"
+    }
+  ],
   "functions": {
     "app/api/generate/route.ts": {
       "regions": ["dub1"]
@@ -17,6 +23,9 @@
       "regions": ["dub1"]
     },
     "app/api/waitlist/route.ts": {
+      "regions": ["dub1"]
+    },
+    "app/api/cron/welcome-series/route.ts": {
       "regions": ["dub1"]
     }
   }
