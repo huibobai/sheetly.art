@@ -130,6 +130,7 @@ function seriesOutbound(email: string, step: WelcomeSeriesStep, deps: WelcomeCro
   return seriesMessage({
     step,
     to: email,
+    origin,
     unsubscribeUrl: absoluteUrl(origin, unsubscribePath(email, secret)),
     oneClickUrl: absoluteUrl(origin, oneClickUnsubscribePath(email, secret)),
   });

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Env } from "./launch";
+import { absoluteUrl } from "./waitlist-token";
 
 export const DEFAULT_WAITLIST_FROM = "Sheetly <hello@send.sheetly.art>";
 export const STICKER_MAKER_URL = "https://www.sheetly.art";
@@ -27,16 +28,19 @@ function emailKey(email: string): string {
   return createHash("sha256").update(email).digest("base64url").slice(0, 22);
 }
 
-function paragraph(text: string): string {
-  return `<p style="margin:0 0 14px;font-size:16px;line-height:1.5;">${escapeHtml(text)}</p>`;
+type EmailBlock = string | { html: string };
+
+function blockHtml(block: EmailBlock): string {
+  const inner = typeof block === "string" ? escapeHtml(block) : block.html;
+  return `<p style="margin:0 0 14px;font-size:16px;line-height:1.5;">${inner}</p>`;
 }
 
 function documentHtml(input: {
   title: string;
   preheader: string;
-  before: string[];
+  before: EmailBlock[];
   action?: { href: string; label: string; button: boolean };
-  after: string[];
+  after: EmailBlock[];
   unsubscribeUrl: string;
 }): string {
   const action = input.action
@@ -55,9 +59,9 @@ function documentHtml(input: {
 <div style="display:none;max-height:0;overflow:hidden;">${escapeHtml(input.preheader)}</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;margin:0 auto;background:#fffaf3;border:2px solid #241c33;border-radius:18px;">
 <tr><td style="padding:32px 28px;">
-${input.before.map(paragraph).join("")}
+${input.before.map(blockHtml).join("")}
 ${action}
-${input.after.map(paragraph).join("")}
+${input.after.map(blockHtml).join("")}
 <p style="margin:28px 0 0;font-size:13px;line-height:1.5;color:#5c5670;">${escapeHtml(EMAIL_FOOTER)} <a href="${escapeHtml(input.unsubscribeUrl)}" style="color:#5c5670;">Unsubscribe</a></p>
 </td></tr>
 </table>
@@ -132,7 +136,6 @@ const SERIES_COPY = {
       "2. Pick a style, from cartoon to watercolor to pixel art.",
       "3. Get your sheet. Each sticker comes with a cut line around it, ready to print.",
       "A tip for now: start saving photos with good light and a simple background. They make the cleanest stickers.",
-      "We'll let you know when you can try it yourself.",
       "Sheetly",
     ],
   },
@@ -154,14 +157,43 @@ const SERIES_COPY = {
   },
 } as const;
 
+/** Home link for brand email 1. Same helper as the other email links, so the href follows the site origin. */
+function makerHome(origin: string): { text: string; html: string } {
+  const base = origin.replace(/\/+$/, "");
+  const href = absoluteUrl(base, "/");
+  const lead = "The sticker maker is open now, try it at";
+  const tail = "Printed sheets are coming soon.";
+  return {
+    text: `${lead} ${base}. ${tail}`,
+    html: `${lead} <a href="${escapeHtml(href)}">sheetly.art</a>. ${tail}`,
+  };
+}
+
+function seriesBlocks(step: 1 | 2, origin: string): { text: string[]; html: EmailBlock[] } {
+  const lines = [...SERIES_COPY[step].lines];
+  if (step !== 1) {
+    return { text: lines, html: lines };
+  }
+  const closing = makerHome(origin);
+  const signoff = lines[lines.length - 1];
+  const body = lines.slice(0, -1);
+  return {
+    text: [...body, closing.text, signoff],
+    html: [...body, { html: closing.html }, signoff],
+  };
+}
+
 /** Brand email 1 (about day 3) or 2 (about day 10). Same shell as the other waitlist mail. */
 export function seriesMessage(input: {
   step: 1 | 2;
   to: string;
   unsubscribeUrl: string;
   oneClickUrl: string;
+  /** Site origin for the sticker-maker link. Defaults to the public maker URL. */
+  origin?: string;
 }): WaitlistOutbound {
   const copy = SERIES_COPY[input.step];
+  const blocks = seriesBlocks(input.step, input.origin ?? STICKER_MAKER_URL);
   return {
     kind: input.step === 1 ? "series-1" : "series-2",
     to: input.to,
@@ -169,11 +201,11 @@ export function seriesMessage(input: {
     html: documentHtml({
       title: copy.subject,
       preheader: copy.preview,
-      before: [...copy.lines],
+      before: blocks.html,
       after: [],
       unsubscribeUrl: input.unsubscribeUrl,
     }),
-    text: `${copy.lines.join("\n\n")}\n\n${EMAIL_FOOTER}\n${input.unsubscribeUrl}\n`,
+    text: `${blocks.text.join("\n\n")}\n\n${EMAIL_FOOTER}\n${input.unsubscribeUrl}\n`,
     idempotencyKey: `waitlist-series-${input.step}/${emailKey(input.to)}`,
     oneClickUrl: input.oneClickUrl,
   };
