@@ -351,7 +351,7 @@ test("brand email copy is verbatim and the on-the-list link is capitalized", asy
       "2. Pick a style, from cartoon to watercolor to pixel art.",
       "3. Get your sheet. Each sticker comes with a cut line around it, ready to print.",
       "A tip for now: start saving photos with good light and a simple background. They make the cleanest stickers.",
-      "We'll let you know when you can try it yourself.",
+      "The sticker maker is open now, try it at https://www.sheetly.art. Printed sheets are coming soon.",
       "Sheetly",
       `${EMAIL_FOOTER}\n${unsubscribeUrl}\n`,
     ].join("\n\n"),
@@ -373,12 +373,32 @@ test("brand email copy is verbatim and the on-the-list link is capitalized", asy
     ].join("\n\n"),
   );
 
+  const closingText =
+    "The sticker maker is open now, try it at https://www.sheetly.art. Printed sheets are coming soon.";
   for (const line of series1.text.split("\n\n")) {
-    if (line.startsWith(EMAIL_FOOTER)) {
+    if (line.startsWith(EMAIL_FOOTER) || line === closingText) {
       continue;
     }
     assert.match(series1.html, new RegExp(line.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   }
+  assert.match(
+    series1.html,
+    /The sticker maker is open now, try it at <a href="https:\/\/www\.sheetly\.art\/">sheetly\.art<\/a>\. Printed sheets are coming soon\./,
+  );
+  assert.doesNotMatch(`${series1.html}\n${series1.text}`, /We'll let you know when you can try it yourself/);
+  const followed = seriesMessage({
+    step: 1,
+    to: email,
+    unsubscribeUrl,
+    oneClickUrl,
+    origin: "https://preview.example.com",
+  });
+  assert.match(followed.html, /href="https:\/\/preview\.example\.com\/"/);
+  assert.match(followed.html, />sheetly\.art</);
+  assert.match(
+    followed.text,
+    /The sticker maker is open now, try it at https:\/\/preview\.example\.com\. Printed sheets are coming soon\./,
+  );
   assert.match(series1.html, new RegExp(EMAIL_FOOTER.replace("·", "\\·")));
   assert.match(series1.html, /href="https:\/\/sheetly\.art\/unsubscribe\?e=ada%40example\.com&amp;t=preview"/);
   assert.equal(series1.oneClickUrl, oneClickUrl);
@@ -480,6 +500,13 @@ test("the cron refuses a missing or wrong CRON_SECRET and sends each due email o
   assert.deepEqual(
     sent.map((message) => message.subject),
     ["How a photo becomes a sticker sheet", "Which style fits your photo?"],
+  );
+  const series1Sent = sent.find((message) => message.kind === "series-1");
+  assert.match(series1Sent.html, /href="https:\/\/sheetly\.art\/"/);
+  assert.match(series1Sent.html, />sheetly\.art</);
+  assert.match(
+    series1Sent.text,
+    /The sticker maker is open now, try it at https:\/\/sheetly\.art\. Printed sheets are coming soon\./,
   );
   for (const message of sent) {
     assert.equal(message.to === "old@example.com", false);
