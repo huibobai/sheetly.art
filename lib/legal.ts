@@ -5,10 +5,6 @@
 
 import { TAKEDOWN_EMAIL, contactMailtoAddress } from "./site-contact.ts";
 
-export const LEGAL_LAST_UPDATED = "11 November 2026";
-
-export const LEGAL_LAST_UPDATED_ISO = "2026-11-11";
-
 /** This tab only. Not a cookie, and not sent to the server by itself. */
 export const RIGHTS_SESSION_KEY = "sheetly-rights-confirmed";
 

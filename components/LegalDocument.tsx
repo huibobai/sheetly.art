@@ -1,16 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { LegalTextLink } from "@/components/LegalTextLink";
-import { LEGAL_LAST_UPDATED, LEGAL_LAST_UPDATED_ISO } from "@/lib/legal";
-import {
-  COMPANY_LEGAL_NAME,
-  OPERATING_NAME,
-  PHONE,
-  POSTAL_ADDRESS,
-  SUPPORT_EMAIL,
-  TAKEDOWN_EMAIL,
-  contactMailtoAddress,
-} from "@/lib/site-contact";
+import { SUPPORT_EMAIL, TAKEDOWN_EMAIL, contactMailtoAddress } from "@/lib/site-contact";
 
 const emailLinkClass =
   "font-medium text-foreground underline decoration-accent-line underline-offset-2 hover:decoration-accent";
@@ -36,33 +27,14 @@ export function SupportEmailLink({ children }: { children?: ReactNode }) {
   return <EmailValue value={SUPPORT_EMAIL}>{children}</EmailValue>;
 }
 
-const CONTACT_FACTS = [
-  ["Operating name", OPERATING_NAME],
-  ["Company legal name", COMPANY_LEGAL_NAME],
-  ["Postal address", POSTAL_ADDRESS],
-  ["Phone", PHONE],
-] as const;
-
-/** Operator details from lib/site-contact.ts. The same list is on every legal page and on /contact. */
+/** The published contact: one email. No street address and no phone number. */
 export function SiteContactFacts({ linkTakedownPage = false }: { linkTakedownPage?: boolean }) {
   return (
     <dl className="space-y-3">
-      {CONTACT_FACTS.map(([label, value]) => (
-        <div key={label}>
-          <dt className="font-medium text-foreground">{label}</dt>
-          <dd className="whitespace-pre-line">{value}</dd>
-        </div>
-      ))}
       <div>
-        <dt className="font-medium text-foreground">Support email</dt>
+        <dt className="font-medium text-foreground">Email</dt>
         <dd>
           <SupportEmailLink />
-        </dd>
-      </div>
-      <div>
-        <dt className="font-medium text-foreground">Takedown and legal email</dt>
-        <dd>
-          <LegalEmailLink />
           {linkTakedownPage ? (
             <>
               . What to include is on the <LegalTextLink href="/copyright">report page</LegalTextLink>.
@@ -89,9 +61,6 @@ export function LegalDocument({
         <h1 className="font-display text-3xl font-bold tracking-tight sm:text-4xl" style={{ maxWidth: "none" }}>
           {title}
         </h1>
-        <p className="mt-3 text-sm font-semibold">
-          Last updated: <time dateTime={LEGAL_LAST_UPDATED_ISO}>{LEGAL_LAST_UPDATED}</time>
-        </p>
         <p className="mt-4 text-sm leading-6 text-muted">{lede}</p>
         <div className="stack-lg text-sm leading-6">{children}</div>
       </article>
@@ -112,7 +81,7 @@ export function LegalLinks({ current }: { current: "terms" | "privacy" | "copyri
   const items = [
     { href: "/terms", id: "terms" as const, label: "Terms" },
     { href: "/privacy", id: "privacy" as const, label: "Privacy" },
-    { href: "/copyright", id: "copyright" as const, label: "Report content" },
+    { href: "/copyright", id: "copyright" as const, label: "Copyright" },
     { href: "/contact", id: "contact" as const, label: "Contact" },
   ];
   return (

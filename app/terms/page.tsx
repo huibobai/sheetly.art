@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { LegalDocument, LegalEmailLink, LegalLinks, LegalSection, SiteContactFacts } from "@/components/LegalDocument";
+import { LegalDocument, LegalEmailLink, LegalLinks, LegalSection } from "@/components/LegalDocument";
 import { LegalTextLink } from "@/components/LegalTextLink";
 
 export const metadata: Metadata = {
@@ -16,8 +16,10 @@ export default function TermsPage() {
       <LegalLinks current="terms" />
 
       <LegalSection title="Who runs this">
-        <p>Questions about these terms go to the takedown and legal email.</p>
-        <SiteContactFacts />
+        <p>
+          Questions about these terms go to <LegalEmailLink />.
+        </p>
+        <p className="text-xs leading-5 text-muted">Sheetly is operated by BrainStock Co. Ltd.</p>
       </LegalSection>
 
       <LegalSection title="What Sheetly is">
@@ -102,16 +104,16 @@ export default function TermsPage() {
 
       <LegalSection title="Changes">
         <p>
-          If we change these terms, we will change the date at the top of this page. The page you are reading is the
-          current one. Continued use after the date changes means you are using Sheetly under the newer text.
+          If we change these terms, we change the text on this page. The page you are reading is the current one.
+          Using Sheetly after a change means you are using it under the newer text.
         </p>
       </LegalSection>
 
       <LegalSection title="Contact">
         <p>
           Questions about these terms: <LegalEmailLink />. To report a photo or sheet, use the{" "}
-          <LegalTextLink href="/copyright">report page</LegalTextLink>. Company name, address, and phone are listed
-          above and on the <LegalTextLink href="/contact">contact page</LegalTextLink>.
+          <LegalTextLink href="/copyright">report page</LegalTextLink>. The same email is on the{" "}
+          <LegalTextLink href="/contact">contact page</LegalTextLink>.
         </p>
       </LegalSection>
     </LegalDocument>

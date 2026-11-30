@@ -3,13 +3,9 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { BLOCKLIST_MESSAGE, blockedTermIn, isRightsConfirmed, rejectionForGenerateBody } from "../lib/content-blocklist.ts";
 import { NSFW_BLOCKED_MESSAGE, outputHasNsfwConcepts } from "../lib/generate-screening.ts";
-import { LEGAL_LAST_UPDATED, readRightsConfirmed, reportContentHref, takedownMailto, writeRightsConfirmed } from "../lib/legal.ts";
+import { readRightsConfirmed, reportContentHref, takedownMailto, writeRightsConfirmed } from "../lib/legal.ts";
 import { TAKEDOWN_EMAIL, contactMailtoAddress } from "../lib/site-contact.ts";
 import { STICKER_STYLES, STYLE_PROMPTS } from "../lib/sticker-styles.ts";
-
-test("legal page date stays on the published notice", () => {
-  assert.equal(LEGAL_LAST_UPDATED, "11 November 2026");
-});
 
 test("blocklist matches brands, accents, and punctuation, and skips ordinary words", () => {
   assert.equal(blockedTermIn("Marvel"), "marvel");

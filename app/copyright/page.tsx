@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { LegalDocument, LegalEmailLink, LegalLinks, LegalSection, SiteContactFacts } from "@/components/LegalDocument";
+import { LegalDocument, LegalEmailLink, LegalLinks, LegalSection } from "@/components/LegalDocument";
 import { LegalTextLink } from "@/components/LegalTextLink";
 import { sheetIdFromQuery, takedownMailto } from "@/lib/legal";
 
@@ -87,9 +87,9 @@ function CopyrightArticle({ sheetId }: { sheetId: string | null }) {
       </LegalSection>
 
       <LegalSection title="Where to send it">
-        <SiteContactFacts />
         <p>
-          The same details are on the <LegalTextLink href="/contact">contact page</LegalTextLink>.
+          Send the notice to <LegalEmailLink />. The same email is on the{" "}
+          <LegalTextLink href="/contact">contact page</LegalTextLink>.
         </p>
       </LegalSection>
 
@@ -118,10 +118,8 @@ function CopyrightArticle({ sheetId }: { sheetId: string | null }) {
           <li>your signature (a typed name is fine)</li>
         </ul>
         <p>
-          A full United States counter-notice also asks you to accept a federal court in a district where the service
-          is based. We are not naming a court or a country here, because that is not confirmed. Say that you are
-          sending a counter-notice. We will tell you if we need anything else before we put the content back. We may
-          restore it after we review what you sent. We may also leave it down.
+          Say that you are sending a counter-notice. We will tell you if we need anything else before we put the
+          content back. We may restore it after we review what you sent. We may also leave it down.
         </p>
       </LegalSection>
 
