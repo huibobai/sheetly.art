@@ -22,7 +22,7 @@ export default function Home({ searchParams }: PageProps<"/">) {
         </div>
       </section>
 
-      <section className="band reveal">
+      <section className="band band-steps reveal">
         <div className="container">
           <div className="section-head">
             <h2>Three moves, then a sheet</h2>
