@@ -1,4 +1,6 @@
 import { connection } from "next/server";
+import { abuseHeaders, abuseMessage, abuseStatus } from "@/lib/abuse-quota";
+import { consumeAbuseQuota } from "@/lib/abuse-guard";
 import { classifyProxyImageUrl } from "@/lib/image-source";
 import { BodyTooLargeError, readBodyWithLimit } from "@/lib/read-limited";
 import { createClient } from "@/lib/supabase/server";
@@ -29,7 +31,7 @@ function baseContentType(value: string | null | undefined) {
  * Same-origin image loader for the sheet canvas (avoids CORS taint) and for private uploads.
  * Any session can call it, including an anonymous guest. Private objects are still
  * downloaded with that session, so storage policies only allow the owner's folder.
- * Downloading the print file is a separate check and requires a permanent user.
+ * The print file is built in the browser and does not ask for an account.
  */
 export async function GET(request: Request) {
   await connection();
@@ -39,7 +41,7 @@ export async function GET(request: Request) {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) {
-    return Response.json({ error: "Sign in to load saved images." }, { status: 401 });
+    return Response.json({ error: "We couldn't load that image. Please try again." }, { status: 401 });
   }
 
   const imageUrl = new URL(request.url).searchParams.get("url");
@@ -50,6 +52,14 @@ export async function GET(request: Request) {
   const source = classifyProxyImageUrl(imageUrl, supabaseUrl());
   if (!source) {
     return Response.json({ error: "This image cannot be added to a sheet." }, { status: 400 });
+  }
+
+  const decision = await consumeAbuseQuota("sheet", request);
+  if (!decision.allowed) {
+    return Response.json(
+      { error: abuseMessage("sheet", decision) },
+      { status: abuseStatus(decision), headers: abuseHeaders(decision) },
+    );
   }
 
   // Private uploads: download with the caller's session, so the storage policy only allows their own folder.

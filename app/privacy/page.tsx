@@ -65,7 +65,7 @@ export default function PrivacyPage() {
           </li>
           <li>
             <span className="font-medium">You choose the sign-in.</span> Email, or a Google account. You do not have to
-            sign in to try the editor. You do have to sign in to download.
+            sign in to try the editor or to download a sheet.
           </li>
         </ul>
       </LegalSection>

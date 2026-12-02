@@ -1470,29 +1470,6 @@ async function fitDieCutsAsync(
   return { layout: built.layout, prepared: built.prepared, slotShort: built.slotShort };
 }
 
-function strokeContours(context: CanvasRenderingContext2D, contours: Point[][], placement: StickerPlacement) {
-  const scaleX = placement.width / placement.bounds.width;
-  const scaleY = placement.height / placement.bounds.height;
-  context.beginPath();
-  for (const contour of contours) {
-    if (contour.length < 3) {
-      continue;
-    }
-    context.moveTo(
-      placement.x + (contour[0].x - placement.bounds.x) * scaleX,
-      placement.y + (contour[0].y - placement.bounds.y) * scaleY,
-    );
-    for (let index = 1; index < contour.length; index += 1) {
-      context.lineTo(
-        placement.x + (contour[index].x - placement.bounds.x) * scaleX,
-        placement.y + (contour[index].y - placement.bounds.y) * scaleY,
-      );
-    }
-    context.closePath();
-  }
-  context.stroke();
-}
-
 type SheetDrawOptions = {
   count: SheetCount;
   size: SheetSize;
@@ -1546,19 +1523,6 @@ function compositeStickers(
     );
     context.restore();
   });
-
-  context.save();
-  context.shadowColor = "transparent";
-  context.strokeStyle = "#9c958c";
-  context.lineWidth = Math.max(1.5, 0.28 * MM);
-  context.setLineDash([1.55 * MM, 1.15 * MM]);
-  context.lineCap = "round";
-  context.lineJoin = "round";
-  built.layout.slots.forEach((cell, index) => {
-    const sprite = built.prepared[index % built.prepared.length];
-    strokeContours(context, sprite.contour, placeDieCut(sprite, cell));
-  });
-  context.restore();
 }
 
 export function drawStickerSheet(

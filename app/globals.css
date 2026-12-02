@@ -144,6 +144,16 @@ input:disabled {
   justify-self: start;
 }
 
+label.btn {
+  position: relative;
+}
+
+.btn.btn-compact {
+  min-height: 36px;
+  padding-inline: var(--space-md);
+  font-size: var(--text-sm);
+}
+
 button.btn,
 a.btn {
   white-space: nowrap;
@@ -731,6 +741,55 @@ a.btn {
   border-radius: var(--radius-card);
   background: var(--color-paper-3);
   box-shadow: var(--shadow-card);
+}
+
+.rights-slot {
+  grid-column: 1 / -1;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.rights-confirm {
+  min-width: 0;
+  max-width: 100%;
+  overflow: visible;
+}
+
+.rights-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+
+.rights-row input {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin-top: 0.15rem;
+  accent-color: var(--color-accent);
+}
+
+.rights-copy,
+.rights-note {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.rights-note {
+  margin-top: var(--space-xs);
+  color: var(--color-muted);
+}
+
+.photo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
 }
 
 .choice-row,
