@@ -410,10 +410,14 @@ a.btn {
   padding-top: var(--section-gap);
 }
 
+.band-steps {
+  padding-bottom: 80px;
+}
+
 .band-print {
   padding-top: var(--section-gap-s);
   padding-bottom: var(--section-gap-s);
-  background: var(--color-ink);
+  background: var(--color-accent);
   color: var(--color-paper);
 }
 
@@ -980,6 +984,10 @@ a.btn {
 }
 
 @media (max-width: 40rem) {
+  .band-steps {
+    padding-bottom: 48px;
+  }
+
   .hero h1 {
     font-size: clamp(2rem, 9vw, 2.6rem);
   }
