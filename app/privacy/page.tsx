@@ -65,7 +65,7 @@ export default function PrivacyPage() {
           </li>
           <li>
             <span className="font-medium">You choose the sign-in.</span> Email, or a Google account. You do not have to
-            sign in to try the editor. You do have to sign in to download.
+            sign in to try the editor or to download a sheet.
           </li>
         </ul>
       </LegalSection>
@@ -85,8 +85,9 @@ export default function PrivacyPage() {
             IP it passes through, for the guest quota only.
           </li>
           <li>
-            <span className="font-medium">AI styles.</span> Only when you pick an AI style. That photo is sent to the
-            service that draws the sticker.
+            <span className="font-medium">AI styles.</span> Only when you download a sheet in an AI look. Browsing
+            looks stays on this device and does not send the photo. The download sends that photo to the service that
+            draws the sticker.
           </li>
           <li>
             <span className="font-medium">Google sign-in.</span> If you choose the Google button, Google receives that
@@ -129,10 +130,12 @@ export default function PrivacyPage() {
           Quota counters are the exception. The database function that counts AI styles is written to delete that
           account&apos;s counter rows older than two days, and a guest IP&apos;s counter rows older than two days, the
           next time that account or IP generates. It does not delete the pictures. If that database function is not
-          installed on a given project yet, those rows are not being cleaned up by this app.
+          installed on a given project yet, those rows are not being cleaned up by this app. Separate short-lived
+          counters, per IP and for the whole site, limit uploads and paid styles. Those rows are removed after a few
+          days. They do not hold the pictures.
         </p>
         <p>
-          When you ask for an AI style, we send the photo to the service that draws the sticker, and we ask that
+          When you download a sheet in an AI look, we send the photo to the service that draws the sticker, and we ask that
           service not to keep the request. We have not checked how long it keeps a copy. We still keep the web address
           of a finished picture that passed our check, inside your sheet. Pictures sent before that request may still
           be kept by that service. We do not have a way to delete those one by one.

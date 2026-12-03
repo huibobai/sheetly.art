@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState, type ReactNode } from "react";
+import { useCallback, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
 import { compressImage } from "@/lib/compress-image";
 import { UploadFailure, uploadPrivateImage } from "@/lib/private-upload";
 import { createClient } from "@/lib/supabase/client";
@@ -26,6 +26,21 @@ export type UploadedExtra = {
   previewUrl: string;
   label: string;
 };
+
+export type PhotoAdder = {
+  addFiles: (list: FileList | File[]) => void;
+};
+
+function asFileList(list: FileList | File[]) {
+  if (list instanceof FileList) {
+    return list;
+  }
+  const transfer = new DataTransfer();
+  for (const file of list) {
+    transfer.items.add(file);
+  }
+  return transfer.files;
+}
 
 function extensionFromName(name: string) {
   const extension = name.split(".").pop()?.toLowerCase();
@@ -68,6 +83,7 @@ export function PhotoUpload({
   inputId,
   children,
   frame = "plain",
+  adderRef,
 }: {
   onUploaded?: (photo: UploadedPhoto) => void;
   onPreview?: (url: string) => void;
@@ -93,6 +109,7 @@ export function PhotoUpload({
   inputId?: string;
   children?: ReactNode;
   frame?: "plain" | "sheet";
+  adderRef?: Ref<PhotoAdder>;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const busyRef = useRef(false);
@@ -132,6 +149,26 @@ export function PhotoUpload({
         onPreview?.(previewUrl);
       }
       if (!upload) {
+        return true;
+      }
+      let quota: Response;
+      try {
+        quota = await fetch("/api/upload-quota", { method: "POST" });
+      } catch {
+        onPhotoFailed?.(photoId, "We couldn't save that photo just now. You can still preview it here.");
+        return true;
+      }
+      if (!quota.ok) {
+        let message = "We couldn't save that photo just now. You can still preview it here.";
+        try {
+          const payload = (await quota.json()) as { error?: string };
+          if (payload.error) {
+            message = payload.error;
+          }
+        } catch {
+          // Keep the friendly fallback. The response was not JSON.
+        }
+        onPhotoFailed?.(photoId, message);
         return true;
       }
       if (prepareSession) {
@@ -225,6 +262,12 @@ export function PhotoUpload({
     }
   }, [handleFile, onLimit, onPhoto, remainingExtras, variant]);
 
+  useImperativeHandle(adderRef, () => ({
+    addFiles(list) {
+      void handleFiles(asFileList(list));
+    },
+  }), [handleFiles]);
+
   const statusLabel =
     phase === "compressing"
       ? "Getting your photo ready…"
@@ -246,8 +289,22 @@ export function PhotoUpload({
   if (variant === "button") {
     const unavailable = disabled || remainingExtras <= 0;
     return (
-      <div className="space-y-2">
-        <label className={`btn ${isBusy || unavailable ? "" : ""}`}>
+      <div
+        className="photo-actions"
+        onDragOver={(event) => {
+          event.preventDefault();
+        }}
+        onDrop={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (unavailable) {
+            onLimit?.();
+            return;
+          }
+          void handleFiles(event.dataTransfer.files);
+        }}
+      >
+        <label className="btn btn-compact">
           <input
             ref={inputRef}
             id={inputId}

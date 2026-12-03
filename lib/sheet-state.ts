@@ -12,7 +12,7 @@ const SHEET_BACKGROUNDS = ["white", "transparent", "blush", "mint", "lilac", "bu
 export const SHEET_STATE_VERSION = 1;
 export const SHEET_STATE_STORAGE_KEY = "sheetly.sheet-state.v1";
 const MAX_CHARS = 80_000;
-const MAX_PHOTOS = 12;
+const MAX_PHOTOS = 8;
 
 export type SheetStateIntent = "download" | "save" | "limit" | "header";
 

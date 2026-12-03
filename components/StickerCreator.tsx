@@ -6,16 +6,18 @@ import { DemoSheet } from "@/components/DemoSheet";
 import { MakingProgress } from "@/components/MakingProgress";
 import { PhotoUpload } from "@/components/PhotoUpload";
 import { RightsConfirm } from "@/components/RightsConfirm";
+import { PhotoAdder } from "@/components/PhotoUpload";
 import { PHOTO_UPLOAD_INPUT_ID } from "@/components/UploadLink";
 import { SignInPrompt, type SignedInResult } from "@/components/SignInPrompt";
 import { StickerSheet } from "@/components/StickerSheet";
 import type { GoogleLinkFallback } from "@/lib/auth-errors";
 import { isAnonymousUser, isPermanentUser } from "@/lib/auth-user";
 import { rightsConfirmedServerSnapshot, rightsConfirmedSnapshot, subscribeRightsConfirmed, writeRightsConfirmed } from "@/lib/legal";
-import { GUEST_LIMIT_CODE, GUEST_LIMIT_MESSAGE } from "@/lib/generation-quota";
 import { rewriteStorageOwner } from "@/lib/guest-migrate";
 import { displaySrc } from "@/lib/image-source";
+import { markPhotoAdded, markPreviewsVisible } from "@/lib/preview-timing";
 import { contentTypeForBlob, uploadPrivateImage, UploadFailure } from "@/lib/private-upload";
+import { buildStylePreviews, releaseStylePreview, renderSheetStylePreview } from "@/lib/style-preview";
 import { buildSheetState, clearSheetState, loadSheetState, saveSheetState, type SheetStateSettings } from "@/lib/sheet-state";
 import type { SignInPurpose } from "@/lib/sign-in-flow";
 import {
@@ -33,7 +35,8 @@ import type { SheetBackground, SheetCount, SheetSize } from "@/lib/sticker-sheet
 import { isStickerStyle, STICKER_STYLES, STYLE_LABELS, styleLabel, type StickerStyle } from "@/lib/sticker-styles";
 import { createClient } from "@/lib/supabase/client";
 
-const MAX_PHOTOS = 12;
+const MAX_PHOTOS = 8;
+const PHOTO_LIMIT_MESSAGE = "You can add up to 8 photos.";
 
 type SheetPhoto = {
   id: string;
@@ -41,6 +44,9 @@ type SheetPhoto = {
   storedUrl: string | null;
   style: StickerStyle | null;
   results: Partial<Record<StickerStyle, string>>;
+  /** Instant stand-ins. The print file uses `results` instead. */
+  previews: Partial<Record<StickerStyle, string>>;
+  previewsReady: boolean;
   uploadFailed: boolean;
   /** Added while signed out: kept in this browser only, never uploaded, so AI styles are unavailable for it. */
   localOnly: boolean;
@@ -53,7 +59,7 @@ async function requestStyledImage(
   imageUrl: string,
   style: StickerStyle,
   rightsConfirmed: boolean,
-): Promise<{ imageUrl?: string; error?: string; limitReached?: boolean; needsRetry?: boolean }> {
+): Promise<{ imageUrl?: string; error?: string; needsRetry?: boolean }> {
   const response = await fetch("/api/generate", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -71,11 +77,8 @@ async function requestStyledImage(
   if (response.status === 401) {
     return { error: "We couldn't style this photo. Try choosing the style again.", needsRetry: true };
   }
-  if (response.status === 429 && payload.code === GUEST_LIMIT_CODE) {
-    return { error: payload.error ?? GUEST_LIMIT_MESSAGE, limitReached: true };
-  }
-  if (response.status === 429) {
-    return { error: payload.error ?? "That's a lot of AI styles just now. Please wait and try again." };
+  if (response.status === 429 || response.status === 503) {
+    return { error: payload.error ?? "That's a lot of styles just now. Please wait and try again." };
   }
   return { error: payload.error ?? "We couldn't style this photo. Please try again." };
 }
@@ -83,6 +86,9 @@ async function requestStyledImage(
 function displayUrl(photo: SheetPhoto) {
   if (photo.style && photo.results[photo.style]) {
     return photo.results[photo.style] as string;
+  }
+  if (photo.style && photo.previews[photo.style]) {
+    return photo.previews[photo.style] as string;
   }
   return photo.previewUrl;
 }
@@ -92,6 +98,7 @@ function StyleChoices({
   onChange,
   label,
   photoUrl,
+  previews,
   disabled = false,
   rightsConfirmed,
   hintId,
@@ -100,13 +107,14 @@ function StyleChoices({
   onChange: (value: string) => void;
   label: string;
   photoUrl?: string | null;
+  previews?: Partial<Record<StickerStyle, string>>;
   disabled?: boolean;
   rightsConfirmed: boolean;
   hintId: string;
 }) {
   const options: { id: string; name: string; image: string | null }[] = [
     { id: "photo", name: "Photo", image: photoUrl ?? null },
-    ...STICKER_STYLES.map((id) => ({ id, name: STYLE_LABELS[id], image: `/styles/${id}.webp` })),
+    ...STICKER_STYLES.map((id) => ({ id, name: STYLE_LABELS[id], image: previews?.[id] ?? `/styles/${id}.webp` })),
   ];
 
   return (
@@ -172,14 +180,16 @@ export function StickerCreator({ initialSheetId }: { initialSheetId: string | nu
   const [preset, setPreset] = useState<SheetPreset | null>(null);
   const [restoreNote, setRestoreNote] = useState<string | null>(null);
   const [signInPrompt, setSignInPrompt] = useState<SignInPurpose | null>(null);
-  const [guestLimit, setGuestLimit] = useState(false);
+  const [photoNote, setPhotoNote] = useState<string | null>(null);
+  const [finishing, setFinishing] = useState(false);
   const [googleNotice, setGoogleNotice] = useState<GoogleLinkFallback | null>(null);
   const [autoDownload, setAutoDownload] = useState(false);
   const [retryingId, setRetryingId] = useState<string | null>(null);
-  const inflightRef = useRef(new Set<string>());
-  const failedRef = useRef(new Set<string>());
-  const styleRunLockRef = useRef(false);
   const mountedRef = useRef(true);
+  const adderRef = useRef<PhotoAdder | null>(null);
+  const timedPhotosRef = useRef(new Set<string>());
+  const markedPreviewsRef = useRef(new Set<string>());
+  const previewRunsRef = useRef(new Set<string>());
   const photoIdsRef = useRef<string[]>([]);
   const selectedIntentRef = useRef<string | null>(null);
   const ensureRef = useRef(ensureAnonymousSession);
@@ -339,6 +349,8 @@ export function StickerCreator({ initialSheetId }: { initialSheetId: string | nu
             storedUrl: photo.storedUrl,
             style,
             results,
+            previews: {},
+            previewsReady: false,
             uploadFailed: false,
             localOnly: false,
             error: null,
@@ -440,6 +452,8 @@ export function StickerCreator({ initialSheetId }: { initialSheetId: string | nu
               storedUrl: item.photoUrl,
               style,
               results: style && item.imageUrl !== item.photoUrl ? { [style]: item.imageUrl } : {},
+              previews: {},
+              previewsReady: false,
               uploadFailed: false,
               localOnly: false,
               error: null,
@@ -455,69 +469,58 @@ export function StickerCreator({ initialSheetId }: { initialSheetId: string | nu
 
   useEffect(() => {
     for (const photo of photos) {
-      const style = photo.style;
-      if (!style || !rightsConfirmed || !photo.storedUrl || photo.uploadFailed || photo.localOnly || photo.results[style]) {
+      if (photo.previewsReady || previewRunsRef.current.has(photo.id)) {
         continue;
       }
-      const key = `${photo.id}:${style}`;
-      if (inflightRef.current.has(key) || failedRef.current.has(key)) {
-        continue;
-      }
-      inflightRef.current.add(key);
-      styleRunLockRef.current = true;
-      const storedUrl = photo.storedUrl;
+      previewRunsRef.current.add(photo.id);
+      const id = photo.id;
+      const sourceUrl = photo.previewUrl;
       void (async () => {
+        let previews: SheetPhoto["previews"] = {};
         try {
-          let payload = await requestStyledImage(storedUrl, style, true);
-          if (!payload.imageUrl && payload.needsRetry) {
-            const session = await ensureRef.current();
-            if (session.ok) {
-              payload = await requestStyledImage(storedUrl, style, true);
-            }
+          const response = await fetch(sourceUrl);
+          if (response.ok) {
+            previews = await buildStylePreviews(id, await response.blob());
           }
-          if (!payload.imageUrl) {
-            if (payload.limitReached && mountedRef.current) {
-              setGuestLimit(true);
-            }
-            throw new Error(payload.error || "We couldn't style this photo.");
-          }
-          const styledUrl = payload.imageUrl;
-          if (!mountedRef.current) {
-            return;
-          }
-          try {
-            localStorage.setItem(`sheetly-style:${styledUrl.split("#")[0]}`, style);
-          } catch {
-            // The sheet still shows the styled image in this session.
-          }
-          setPhotos((current) =>
-            current.map((item) =>
-              item.id === photo.id
-                ? { ...item, results: { ...item.results, [style]: styledUrl }, error: null }
-                : item,
-            ),
-          );
-        } catch (error) {
-          if (!mountedRef.current) {
-            return;
-          }
-          failedRef.current.add(key);
-          const message = error instanceof Error ? error.message : "We couldn't style this photo.";
-          setPhotos((current) =>
-            current.map((item) => (item.id === photo.id && item.style === style ? { ...item, error: message } : item)),
-          );
-        } finally {
-          inflightRef.current.delete(key);
-          if (inflightRef.current.size === 0) {
-            styleRunLockRef.current = false;
-          }
+        } catch {
+          previews = {};
         }
+        if (!mountedRef.current) {
+          return;
+        }
+        setPhotos((current) => {
+          if (!current.some((item) => item.id === id)) {
+            releaseStylePreview(id);
+            return current;
+          }
+          return current.map((item) => {
+            if (item.id !== id) {
+              return item;
+            }
+            const next = { ...item.previews, ...previews };
+            if (item.style) {
+              const sharper = renderSheetStylePreview(id, item.style);
+              if (sharper) {
+                next[item.style] = sharper;
+              }
+            }
+            return { ...item, previews: next, previewsReady: true };
+          });
+        });
       })();
     }
-    if (inflightRef.current.size === 0) {
-      styleRunLockRef.current = false;
+  }, [photos]);
+
+  useEffect(() => {
+    for (const photo of photos) {
+      if (!photo.previewsReady || !timedPhotosRef.current.has(photo.id) || markedPreviewsRef.current.has(photo.id)) {
+        continue;
+      }
+      markedPreviewsRef.current.add(photo.id);
+      const id = photo.id;
+      requestAnimationFrame(() => markPreviewsVisible(id));
     }
-  }, [photos, rightsConfirmed]);
+  }, [photos]);
 
   async function prepareSession() {
     try {
@@ -529,23 +532,29 @@ export function StickerCreator({ initialSheetId }: { initialSheetId: string | nu
   }
 
   function addPhoto(photo: { id: string; previewUrl: string }) {
-    setPhotos((current) =>
-      current.length >= MAX_PHOTOS || current.some((item) => item.id === photo.id)
-        ? current
-        : [
-            ...current,
-            {
-              id: photo.id,
-              previewUrl: photo.previewUrl,
-              storedUrl: null,
-              style: isStickerStyle(demoLookRef.current) ? demoLookRef.current : null,
-              results: {},
-              uploadFailed: false,
-              localOnly: false,
-              error: null,
-            },
-          ],
-    );
+    timedPhotosRef.current.add(photo.id);
+    markPhotoAdded(photo.id);
+    setPhotos((current) => {
+      if (current.length >= MAX_PHOTOS || current.some((item) => item.id === photo.id)) {
+        return current;
+      }
+      const style = isStickerStyle(demoLookRef.current) ? demoLookRef.current : null;
+      return [
+        ...current,
+        {
+          id: photo.id,
+          previewUrl: photo.previewUrl,
+          storedUrl: null,
+          style,
+          results: {},
+          previews: {},
+          previewsReady: false,
+          uploadFailed: false,
+          localOnly: false,
+          error: null,
+        },
+      ];
+    });
   }
 
   function storePhoto(id: string, url: string) {
@@ -624,6 +633,9 @@ export function StickerCreator({ initialSheetId }: { initialSheetId: string | nu
   }
 
   function removePhoto(id: string) {
+    releaseStylePreview(id);
+    previewRunsRef.current.delete(id);
+    setPhotoNote(null);
     setPhotos((current) => {
       const photo = current.find((item) => item.id === id);
       if (photo?.previewUrl.startsWith("blob:")) {
@@ -633,64 +645,107 @@ export function StickerCreator({ initialSheetId }: { initialSheetId: string | nu
     });
   }
 
+  function withStyle(photo: SheetPhoto, style: StickerStyle | null): SheetPhoto {
+    if (style && photo.localOnly) {
+      return { ...photo, error: LOCAL_ONLY_AI_ERROR };
+    }
+    const sharper = style ? renderSheetStylePreview(photo.id, style) : null;
+    return {
+      ...photo,
+      style,
+      previews: sharper && style ? { ...photo.previews, [style]: sharper } : photo.previews,
+      error: photo.uploadFailed ? photo.error : null,
+    };
+  }
+
   function chooseStyle(id: string, value: string) {
-    if (styleRunLockRef.current) {
+    if (finishing) {
       return;
     }
     const style = isStickerStyle(value) ? value : null;
     if (style && !rightsConfirmed) {
       return;
     }
-    if (style) {
-      failedRef.current.delete(`${id}:${style}`);
-    }
-    const photo = photos.find((item) => item.id === id);
-    const willRun = Boolean(
-      style && rightsConfirmed && photo?.storedUrl && !photo.uploadFailed && !photo.localOnly && !photo.results[style],
-    );
-    if (willRun) {
-      styleRunLockRef.current = true;
-    }
-    setPhotos((current) =>
-      current.map((photo) => {
-        if (photo.id !== id) {
-          return photo;
-        }
-        if (style && photo.localOnly) {
-          return { ...photo, error: LOCAL_ONLY_AI_ERROR };
-        }
-        return { ...photo, style, error: photo.uploadFailed ? photo.error : null };
-      }),
-    );
+    setPhotos((current) => current.map((photo) => (photo.id === id ? withStyle(photo, style) : photo)));
   }
 
   function applyStyleToAll(value: string) {
-    if (styleRunLockRef.current) {
+    if (finishing) {
       return;
     }
     const style = isStickerStyle(value) ? value : null;
     if (style && !rightsConfirmed) {
       return;
     }
-    const willRun = Boolean(
-      style &&
-        rightsConfirmed &&
-        photos.some((photo) => photo.storedUrl && !photo.uploadFailed && !photo.localOnly && !photo.results[style]),
-    );
-    if (willRun) {
-      styleRunLockRef.current = true;
+    setPhotos((current) => current.map((photo) => withStyle(photo, style)));
+  }
+
+  function scrollToSheet() {
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    document.getElementById("sheet-options")?.scrollIntoView({
+      behavior: reduce ? "auto" : "smooth",
+      block: "start",
+    });
+  }
+
+  async function prepareDownload(): Promise<{ ok: true; urls: string[] } | { ok: false; message: string }> {
+    const styled = photos.filter((photo) => photo.style);
+    if (styled.length && !rightsConfirmed) {
+      return { ok: false, message: "Tick the permission box before we finish this look." };
     }
-    setPhotos((current) =>
-      current.map((photo) => {
-        if (style && photo.localOnly) {
-          return { ...photo, error: LOCAL_ONLY_AI_ERROR };
+    if (styled.some((photo) => photo.localOnly || photo.uploadFailed || !photo.storedUrl)) {
+      return {
+        ok: false,
+        message: "We still need one photo saved before that look can be finished. Try adding it again.",
+      };
+    }
+    const pending = styled.filter((photo) => photo.style && photo.storedUrl && !photo.results[photo.style]);
+    setFinishing(pending.length > 0);
+    try {
+      const settled = await Promise.all(
+        pending.map(async (photo) => {
+          const style = photo.style as StickerStyle;
+          let payload = await requestStyledImage(photo.storedUrl as string, style, true);
+          if (!payload.imageUrl && payload.needsRetry) {
+            const session = await ensureRef.current();
+            if (session.ok) {
+              payload = await requestStyledImage(photo.storedUrl as string, style, true);
+            }
+          }
+          return { id: photo.id, style, payload };
+        }),
+      );
+      const finished = new Map(
+        settled.filter((item) => item.payload.imageUrl).map((item) => [item.id, item.payload.imageUrl as string]),
+      );
+      if (finished.size) {
+        setPhotos((current) =>
+          current.map((photo) => {
+            const url = finished.get(photo.id);
+            if (!url || !photo.style) {
+              return photo;
+            }
+            return { ...photo, results: { ...photo.results, [photo.style]: url }, error: null };
+          }),
+        );
+      }
+      const failed = settled.find((item) => !item.payload.imageUrl);
+      if (failed) {
+        return { ok: false, message: failed.payload.error ?? "We couldn't finish this sheet. Please try again." };
+      }
+      const urls = photos.map((photo) => {
+        if (!photo.style) {
+          return photo.previewUrl;
         }
-        if (style) {
-          failedRef.current.delete(`${photo.id}:${style}`);
-        }
-        return { ...photo, style, error: photo.uploadFailed ? photo.error : null };
-      }),
-    );
+        return finished.get(photo.id) ?? photo.results[photo.style] ?? "";
+      });
+      if (urls.some((url) => !url)) {
+        return { ok: false, message: "We couldn't finish this sheet. Please try again." };
+      }
+      return { ok: true, urls };
+    } finally {
+      setFinishing(false);
+    }
   }
 
   function persistForGoogle(purpose: SignInPurpose) {
@@ -734,18 +789,6 @@ export function StickerCreator({ initialSheetId }: { initialSheetId: string | nu
     if (result.note) {
       setRestoreNote(result.note);
     }
-    setGuestLimit(false);
-    setPhotos((current) =>
-      current.map((photo) => {
-        if (photo.error !== GUEST_LIMIT_MESSAGE) {
-          return photo;
-        }
-        if (photo.style) {
-          failedRef.current.delete(`${photo.id}:${photo.style}`);
-        }
-        return { ...photo, error: null };
-      }),
-    );
     setSignInPrompt(null);
     setGoogleNotice(null);
     if (result.purpose === "download") {
@@ -757,9 +800,7 @@ export function StickerCreator({ initialSheetId }: { initialSheetId: string | nu
   const selectedIndex = selected ? photos.findIndex((photo) => photo.id === selected.id) : -1;
   const first = photos[0];
   const firstStyled = first?.style ? first.results[first.style] : null;
-  const stylingCount = photos.filter(
-    (photo) => photo.style && photo.storedUrl && !photo.uploadFailed && !photo.results[photo.style] && !photo.error,
-  ).length;
+  const stylingCount = finishing ? photos.filter((photo) => photo.style && !photo.results[photo.style]).length : 0;
 
   const demoOptions = [
     { id: "photo", name: "Photo", image: null as string | null },
@@ -780,6 +821,12 @@ export function StickerCreator({ initialSheetId }: { initialSheetId: string | nu
       ) : null}
 
       <div className="bench-grid">
+        {photos.length > 0 ? (
+          <div className="rights-slot">
+            <RightsConfirm checked={rightsConfirmed} hintId={rightsHintId} onChange={onRightsConfirmed} />
+            <p className="muted">Please don&apos;t upload characters, logos or celebrities.</p>
+          </div>
+        ) : null}
         <div id="upload" tabIndex={-1} className="sheet-stack">
           {photos.length === 0 ? (
             <PhotoUpload
@@ -793,20 +840,36 @@ export function StickerCreator({ initialSheetId }: { initialSheetId: string | nu
               onPhoto={addPhoto}
               onPhotoStored={storePhoto}
               onPhotoFailed={failPhoto}
+              onLimit={() => setPhotoNote(PHOTO_LIMIT_MESSAGE)}
             >
               <DemoSheet look={demoLook} />
             </PhotoUpload>
           ) : (
-            <div className="stack">
+            <div
+              className="stack"
+              onDragOver={(event) => {
+                event.preventDefault();
+              }}
+              onDrop={(event) => {
+                event.preventDefault();
+                const files = event.dataTransfer.files;
+                if (!files.length) {
+                  return;
+                }
+                if (photos.length >= MAX_PHOTOS) {
+                  setPhotoNote(PHOTO_LIMIT_MESSAGE);
+                  return;
+                }
+                adderRef.current?.addFiles(files);
+              }}
+            >
               <h2>
                 <span>1</span> Your photos
               </h2>
               <p className="muted">One photo or a bunch. Tap one, then pick its look.</p>
               <ul className="live-photos">
                 {photos.map((photo, index) => {
-                  const styling = Boolean(
-                    photo.style && !photo.uploadFailed && !photo.results[photo.style] && !photo.error,
-                  );
+                  const styling = finishing && Boolean(photo.style && !photo.results[photo.style]);
                   const active = photo.id === selected?.id;
                   return (
                     <li key={photo.id}>
@@ -856,17 +919,29 @@ export function StickerCreator({ initialSheetId }: { initialSheetId: string | nu
                   ) : null}
                 </div>
               ) : null}
-              {photos.length < MAX_PHOTOS ? (
-                <PhotoUpload
-                  variant="button"
-                  buttonLabel="Add photos"
-                  remainingExtras={MAX_PHOTOS - photos.length}
-                  inputId={PHOTO_UPLOAD_INPUT_ID}
-                  prepareSession={prepareSession}
-                  onPhoto={addPhoto}
-                  onPhotoStored={storePhoto}
-                  onPhotoFailed={failPhoto}
-                />
+              <div className="photo-actions">
+                {photos.length < MAX_PHOTOS ? (
+                  <PhotoUpload
+                    variant="button"
+                    buttonLabel="Add photos"
+                    remainingExtras={MAX_PHOTOS - photos.length}
+                    inputId={PHOTO_UPLOAD_INPUT_ID}
+                    adderRef={adderRef}
+                    prepareSession={prepareSession}
+                    onPhoto={addPhoto}
+                    onPhotoStored={storePhoto}
+                    onPhotoFailed={failPhoto}
+                    onLimit={() => setPhotoNote(PHOTO_LIMIT_MESSAGE)}
+                  />
+                ) : null}
+                <button type="button" onClick={scrollToSheet} className="btn btn-compact">
+                  Done adding photos
+                </button>
+              </div>
+              {photoNote || photos.length >= MAX_PHOTOS ? (
+                <p role="status" className="muted">
+                  {PHOTO_LIMIT_MESSAGE}
+                </p>
               ) : null}
             </div>
           )}
@@ -909,13 +984,12 @@ export function StickerCreator({ initialSheetId }: { initialSheetId: string | nu
           </fieldset>
         ) : selected ? (
           <div className="stack">
-            <RightsConfirm checked={rightsConfirmed} hintId={rightsHintId} onChange={onRightsConfirmed} />
-            <p className="muted">Please don&apos;t upload characters, logos or celebrities.</p>
             <StyleChoices
               label={`Style for photo ${selectedIndex + 1}`}
               value={selected.style ?? "photo"}
               photoUrl={displaySrc(selected.previewUrl)}
-              disabled={stylingCount > 0}
+              previews={selected.previews}
+              disabled={finishing}
               rightsConfirmed={rightsConfirmed}
               hintId={rightsHintId}
               onChange={(value) => chooseStyle(selected.id, value)}
@@ -924,7 +998,7 @@ export function StickerCreator({ initialSheetId }: { initialSheetId: string | nu
               <button
                 type="button"
                 onClick={() => applyStyleToAll(selected.style ?? "photo")}
-                disabled={stylingCount > 0 || (Boolean(selected.style) && !rightsConfirmed)}
+                disabled={finishing || (Boolean(selected.style) && !rightsConfirmed)}
                 className="btn"
               >
                 Use on every photo
@@ -933,21 +1007,6 @@ export function StickerCreator({ initialSheetId }: { initialSheetId: string | nu
           </div>
         ) : null}
       </div>
-
-      {guestLimit ? (
-        <div className="panel nav-actions">
-          <p role="status">
-            {GUEST_LIMIT_MESSAGE}
-          </p>
-          <button
-            type="button"
-            onClick={() => setSignInPrompt("limit")}
-            className="btn btn-primary"
-          >
-            Sign in
-          </button>
-        </div>
-      ) : null}
 
       {photos.length > 0 ? (
         <StickerSheet
@@ -961,7 +1020,7 @@ export function StickerCreator({ initialSheetId }: { initialSheetId: string | nu
           autoDownload={autoDownload}
           onAutoDownloadDone={finishAutoDownload}
           onSettings={onSettings}
-          onRequireSignIn={() => setSignInPrompt("download")}
+          prepareDownload={prepareDownload}
           sheetPhotos={photos.map((photo) => ({
             storedUrl: photo.storedUrl,
             style: photo.style,

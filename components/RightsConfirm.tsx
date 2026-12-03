@@ -15,17 +15,16 @@ export function RightsConfirm({
   const inputId = useId();
 
   return (
-    <div className="panel">
-      <div className="flex items-start gap-3">
+    <div className="panel rights-confirm">
+      <div className="rights-row">
         <input
           id={inputId}
           type="checkbox"
           checked={checked}
           onChange={(event) => onChange(event.target.checked)}
           aria-describedby={hintId}
-          className="mt-1 h-4 w-4 shrink-0 accent-accent"
         />
-        <div className="text-sm leading-6">
+        <div className="rights-copy">
           <label htmlFor={inputId}>
             I own this photo or have permission to use it (and anyone in it is OK with it).
           </label>{" "}
@@ -34,7 +33,7 @@ export function RightsConfirm({
           </LegalTextLink>
         </div>
       </div>
-      <p id={hintId} className="mt-2 text-sm leading-6 text-muted">
+      <p id={hintId} className="rights-note">
         {checked
           ? "AI styles are on for this tab."
           : "AI styles stay off until you tick this. We remember it for this tab only."}

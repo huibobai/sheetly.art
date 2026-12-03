@@ -1,9 +1,9 @@
 import { fal } from "@fal-ai/client";
 import { connection } from "next/server";
-import { resolveGuestIp } from "@/lib/client-ip";
+import { abuseHeaders, abuseMessage, abuseStatus } from "@/lib/abuse-quota";
+import { consumeAbuseQuota } from "@/lib/abuse-guard";
 import { BLOCKLIST_MESSAGE, blockedTermIn, rejectionForGenerateBody } from "@/lib/content-blocklist";
 import { NSFW_BLOCKED_MESSAGE, outputHasNsfwConcepts } from "@/lib/generate-screening";
-import { isGuestDailyCap, interpretQuotaResult, quotaLimitsFromEnv, quotaMessage, quotaRpcArgs, GUEST_LIMIT_CODE } from "@/lib/generation-quota";
 import { generateSourceFor, isFalMediaHost, type StorageRef } from "@/lib/image-source";
 import { isStickerStyle, STYLE_PROMPTS } from "@/lib/sticker-styles";
 import { createClient } from "@/lib/supabase/server";
@@ -62,17 +62,16 @@ async function urlForFal(
 export async function POST(request: Request) {
   await connection();
 
-  // 1. A session is required. Anonymous guests count: they are authenticated users
-  // with is_anonymous true, and the quota function gives them the guest caps.
-  // A visitor with no session at all still has to sign in.
+  // A session is still required so the private upload can be signed for this caller.
+  // The browser opens an anonymous session on its own. This is not a sign-in wall:
+  // there is no account step, and a missing session is asked to retry once.
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) {
-    return json({ error: "Sign in to use AI styles.", code: "auth_required" }, 401);
+    return json({ error: "We couldn't style this photo. Please try again.", code: "auth_required" }, 401);
   }
-  const anonymous = user.is_anonymous === true;
 
   let body: GenerateBody;
   try {
@@ -109,43 +108,20 @@ export async function POST(request: Request) {
     return json({ error: UNAVAILABLE_ERROR }, 503);
   }
 
-  // 3. Sign a short-lived URL and check the quota together. The URL is not saved.
-  // The quota function runs once. If it says no, we stop before fal.
-  // A missing photo is still a 400, checked before the quota result.
-  // Because these run together, a missing photo can use one quota slot. It does not call fal.
-  const limits = quotaLimitsFromEnv(process.env);
-  // Signed-in calls pass a null IP. The SQL function also ignores IP caps unless
-  // the JWT says is_anonymous, so a guest cannot be given the signed-in daily cap
-  // by omitting the guest argument, and a missing IP fails closed for guests.
-  const guestIp = anonymous ? resolveGuestIp(request.headers, process.env.NODE_ENV) : null;
-  const [falImageUrl, quotaResult] = await Promise.all([
-    urlForFal(supabase, source),
-    supabase.rpc("consume_generation_quota", quotaRpcArgs(anonymous, limits, guestIp)),
-  ]);
+  // Sign the upload before taking a quota slot, so a missing photo does not count.
+  const falImageUrl = await urlForFal(supabase, source);
   if (!falImageUrl) {
     return json({ error: "We can't find that photo. Remove it and add it again." }, 400);
   }
 
-  // 4. Quota (rolling minute + rolling 24 h), counted in the database.
-  // Guests also hit per-IP caps. Signed-in limits are the same numbers as before.
-  const { data: quotaData, error: quotaError } = quotaResult;
-  if (quotaError) {
-    console.error("generate: quota check failed", quotaError.message);
-  }
-  const decision = quotaError ? ({ allowed: false, reason: "unavailable" } as const) : interpretQuotaResult(quotaData);
+  // Per-IP hour, per-IP day, and a global day cap. If the counter is down, stop.
+  // Nothing below this line runs unless the slot was counted.
+  const decision = await consumeAbuseQuota("generate", request);
   if (!decision.allowed) {
-    if (decision.reason === "unavailable") {
-      return json({ error: UNAVAILABLE_ERROR }, 503);
-    }
-    const code = isGuestDailyCap(decision.reason)
-      ? GUEST_LIMIT_CODE
-      : decision.reason === "daily"
-        ? "daily_limit"
-        : "rate_limited";
     return json(
-      { error: quotaMessage(decision), code },
-      429,
-      { "Retry-After": String(decision.retryAfterSeconds) },
+      { error: abuseMessage("generate", decision), code: decision.reason === "unavailable" ? "unavailable" : "rate_limited" },
+      abuseStatus(decision),
+      abuseHeaders(decision),
     );
   }
 

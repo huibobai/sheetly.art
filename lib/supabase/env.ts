@@ -3,12 +3,12 @@
  * - NEXT_PUBLIC_SUPABASE_URL
  * - NEXT_PUBLIC_SUPABASE_ANON_KEY
  * - FAL_KEY (server only, read in app/api/generate/route.ts)
- * Optional, server only (see lib/generation-quota.ts):
- * - GENERATE_DAILY_LIMIT (AI styles per signed-in user per rolling 24 h, default 20)
- * - GENERATE_PER_MINUTE_LIMIT (AI styles per user per rolling minute, default 3)
- * - GUEST_GENERATE_DAILY_LIMIT (AI styles per anonymous visitor per rolling 24 h, default 3)
- * - GUEST_IP_DAILY_LIMIT (AI styles per IP across anonymous visitors per rolling 24 h, default 9)
- * - GUEST_IP_PER_MINUTE_LIMIT (AI styles per IP across anonymous visitors per rolling minute, default 6)
+ * Optional, server only (see lib/abuse-quota.ts). Open-access caps. Defaults:
+ * - ABUSE_GENERATE_IP_HOUR=12  ABUSE_GENERATE_IP_DAY=24  ABUSE_GENERATE_GLOBAL_DAY=60
+ * - ABUSE_UPLOAD_IP_HOUR=40    ABUSE_UPLOAD_IP_DAY=80   ABUSE_UPLOAD_GLOBAL_DAY=1500
+ * - ABUSE_SHEET_IP_HOUR=240    ABUSE_SHEET_IP_DAY=1200  ABUSE_SHEET_GLOBAL_DAY=20000
+ * The older GENERATE_* / GUEST_* names still describe lib/generation-quota.ts.
+ * /api/generate no longer calls that function.
  * Pre-launch (see lib/launch.ts and README):
  * - NEXT_PUBLIC_PRELAUNCH_MODE (unset means on; set to false and redeploy to open)
  * - PRELAUNCH_MODE (optional server fallback when the public variable is blank)

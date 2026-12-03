@@ -5,7 +5,6 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "@/components/AuthProvider";
 import { isPermanentUser } from "@/lib/auth-user";
-import { SHEET_CUT_LINE } from "@/lib/copy";
 import { reportContentHref } from "@/lib/legal";
 import {
   missingItemsColumn,
@@ -175,7 +174,7 @@ export function StickerSheet({
   generatedStyle,
   pendingStyles,
   preset,
-  onRequireSignIn,
+  prepareDownload,
   sheetPhotos,
   autoDownload = false,
   onAutoDownloadDone,
@@ -187,7 +186,8 @@ export function StickerSheet({
   generatedStyle: string | null;
   pendingStyles: number;
   preset: SheetPreset | null;
-  onRequireSignIn?: () => void;
+  /** Builds the print file. Full-quality looks are fetched here, not while browsing. */
+  prepareDownload?: () => Promise<{ ok: true; urls: string[] } | { ok: false; message: string }>;
   sheetPhotos: { storedUrl: string | null; style: string | null; displayUrl: string }[];
   autoDownload?: boolean;
   onAutoDownloadDone?: () => void;
@@ -536,18 +536,7 @@ export function StickerSheet({
   }, [artworkKey, preview, background, preset]);
 
   async function download() {
-    if (!isPermanentUser(user)) {
-      onRequireSignIn?.();
-      return;
-    }
-    const gate = await fetch("/api/download-auth", { method: "POST" });
-    if (!gate.ok) {
-      onRequireSignIn?.();
-      return;
-    }
-
-    const bitmaps = artworkUrls.map((url) => peekSheetBitmap(url));
-    if (!ready || bitmaps.some((bitmap) => !bitmap)) {
+    if (!ready && !prepareDownload) {
       setError(
         imageUrl
           ? "The sheet isn't ready to download yet."
@@ -560,6 +549,26 @@ export function StickerSheet({
     setError(null);
     await waitForNextPaint();
     try {
+      let urls = artworkUrls;
+      if (prepareDownload) {
+        const prepared = await prepareDownload();
+        if (!prepared.ok) {
+          setError(prepared.message);
+          return;
+        }
+        urls = prepared.urls.filter((url) => url.length > 0);
+      }
+      if (!urls.length) {
+        setError("This sheet has no artwork to download.");
+        return;
+      }
+
+      const bitmaps: ImageBitmap[] = [];
+      for (const url of urls) {
+        const cached = peekSheetBitmap(url);
+        bitmaps.push(cached ?? (await loadSheetImage(url, new AbortController().signal)));
+      }
+
       const canvas = document.createElement("canvas");
       const context = canvas.getContext("2d");
       if (!context) {
@@ -569,7 +578,7 @@ export function StickerSheet({
 
       await drawStickerSheetAsync(
         context,
-        bitmaps.filter((bitmap): bitmap is ImageBitmap => Boolean(bitmap)),
+        bitmaps,
         {
           count,
           size,
@@ -596,13 +605,14 @@ export function StickerSheet({
       link.download = "sheetly-sticker-sheet.png";
       link.click();
       URL.revokeObjectURL(url);
+    } catch (error) {
+      setError(error instanceof Error && error.message ? error.message : "We couldn't create the PNG. Please try again.");
     } finally {
       setDownloading(false);
     }
   }
 
   const photoCount = artworkUrls.length;
-  const sheetNote = SHEET_CUT_LINE;
   const summaryParts = [
     `${count} stickers`,
     photoCount > 1 ? `${photoCount} photos` : null,
@@ -621,7 +631,7 @@ export function StickerSheet({
         : summaryParts.join(", ");
 
   return (
-    <section className="panel stack-lg">
+    <section id="sheet-options" className="panel stack-lg">
       <h2>
         <span>2</span> Your sticker sheet
       </h2>
@@ -724,14 +734,13 @@ export function StickerSheet({
                 />
                 {pendingStyles > 0 ? <MakingProgress count={pendingStyles} variant="overlay" /> : null}
               </div>
-              <p className="muted">{sheetNote}</p>
             </div>
           </div>
 
           <button
             type="button"
             onClick={() => void download()}
-            disabled={downloading || (permanent && (loading || !ready))}
+            disabled={downloading || !ready}
             className="btn btn-primary btn-block"
           >
             {downloading ? "Getting the print file ready…" : "Download my sheet"}
@@ -760,9 +769,6 @@ export function StickerSheet({
                 >
                   {saveNote}
                 </p>
-              ) : null}
-              {!loading && !permanent ? (
-                <p className="muted">Free to try. We only ask you to sign in when you download, and your photos stay put.</p>
               ) : null}
             </div>
           )}
