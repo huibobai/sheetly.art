@@ -3,7 +3,6 @@ import Link from "next/link";
 import { OpeningSoon } from "@/components/OpeningSoon";
 import { StickerCreator } from "@/components/StickerCreator";
 import { UploadLink } from "@/components/UploadLink";
-import { SHEET_CUT_LINE } from "@/lib/copy";
 import { isPrelaunch } from "@/lib/launch";
 
 export default function Home({ searchParams }: PageProps<"/">) {
@@ -57,23 +56,6 @@ export default function Home({ searchParams }: PageProps<"/">) {
       </section>
 
       {isPrelaunch() ? <OpeningSoon source="homepage" /> : null}
-
-      <section className="band band-cut reveal">
-        <div className="container cut-layout">
-          <div className="section-head">
-            <h2>Dashed lines show the scissors</h2>
-            <p>{SHEET_CUT_LINE}</p>
-          </div>
-          <div className="cut-map" role="img" aria-label="A sheet divided by dashed cut lines">
-            <span />
-            <span />
-            <span />
-            <span />
-            <span />
-            <span />
-          </div>
-        </div>
-      </section>
 
       <section className="band band-close">
         <div className="container stack">

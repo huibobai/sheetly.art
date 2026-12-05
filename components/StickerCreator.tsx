@@ -17,7 +17,6 @@ import { rewriteStorageOwner } from "@/lib/guest-migrate";
 import { displaySrc } from "@/lib/image-source";
 import { markPhotoAdded, markPreviewsVisible } from "@/lib/preview-timing";
 import { contentTypeForBlob, uploadPrivateImage, UploadFailure } from "@/lib/private-upload";
-import { buildStylePreviews, releaseStylePreview, renderSheetStylePreview } from "@/lib/style-preview";
 import { buildSheetState, clearSheetState, loadSheetState, saveSheetState, type SheetStateSettings } from "@/lib/sheet-state";
 import type { SignInPurpose } from "@/lib/sign-in-flow";
 import {
@@ -44,9 +43,6 @@ type SheetPhoto = {
   storedUrl: string | null;
   style: StickerStyle | null;
   results: Partial<Record<StickerStyle, string>>;
-  /** Instant stand-ins. The print file uses `results` instead. */
-  previews: Partial<Record<StickerStyle, string>>;
-  previewsReady: boolean;
   uploadFailed: boolean;
   /** Added while signed out: kept in this browser only, never uploaded, so AI styles are unavailable for it. */
   localOnly: boolean;
@@ -87,9 +83,6 @@ function displayUrl(photo: SheetPhoto) {
   if (photo.style && photo.results[photo.style]) {
     return photo.results[photo.style] as string;
   }
-  if (photo.style && photo.previews[photo.style]) {
-    return photo.previews[photo.style] as string;
-  }
   return photo.previewUrl;
 }
 
@@ -98,7 +91,6 @@ function StyleChoices({
   onChange,
   label,
   photoUrl,
-  previews,
   disabled = false,
   rightsConfirmed,
   hintId,
@@ -107,14 +99,13 @@ function StyleChoices({
   onChange: (value: string) => void;
   label: string;
   photoUrl?: string | null;
-  previews?: Partial<Record<StickerStyle, string>>;
   disabled?: boolean;
   rightsConfirmed: boolean;
   hintId: string;
 }) {
   const options: { id: string; name: string; image: string | null }[] = [
     { id: "photo", name: "Photo", image: photoUrl ?? null },
-    ...STICKER_STYLES.map((id) => ({ id, name: STYLE_LABELS[id], image: previews?.[id] ?? `/styles/${id}.webp` })),
+    ...STICKER_STYLES.map((id) => ({ id, name: STYLE_LABELS[id], image: `/styles/${id}.webp` })),
   ];
 
   return (
@@ -189,7 +180,6 @@ export function StickerCreator({ initialSheetId }: { initialSheetId: string | nu
   const adderRef = useRef<PhotoAdder | null>(null);
   const timedPhotosRef = useRef(new Set<string>());
   const markedPreviewsRef = useRef(new Set<string>());
-  const previewRunsRef = useRef(new Set<string>());
   const photoIdsRef = useRef<string[]>([]);
   const selectedIntentRef = useRef<string | null>(null);
   const ensureRef = useRef(ensureAnonymousSession);
@@ -349,8 +339,6 @@ export function StickerCreator({ initialSheetId }: { initialSheetId: string | nu
             storedUrl: photo.storedUrl,
             style,
             results,
-            previews: {},
-            previewsReady: false,
             uploadFailed: false,
             localOnly: false,
             error: null,
@@ -452,8 +440,6 @@ export function StickerCreator({ initialSheetId }: { initialSheetId: string | nu
               storedUrl: item.photoUrl,
               style,
               results: style && item.imageUrl !== item.photoUrl ? { [style]: item.imageUrl } : {},
-              previews: {},
-              previewsReady: false,
               uploadFailed: false,
               localOnly: false,
               error: null,
@@ -469,51 +455,7 @@ export function StickerCreator({ initialSheetId }: { initialSheetId: string | nu
 
   useEffect(() => {
     for (const photo of photos) {
-      if (photo.previewsReady || previewRunsRef.current.has(photo.id)) {
-        continue;
-      }
-      previewRunsRef.current.add(photo.id);
-      const id = photo.id;
-      const sourceUrl = photo.previewUrl;
-      void (async () => {
-        let previews: SheetPhoto["previews"] = {};
-        try {
-          const response = await fetch(sourceUrl);
-          if (response.ok) {
-            previews = await buildStylePreviews(id, await response.blob());
-          }
-        } catch {
-          previews = {};
-        }
-        if (!mountedRef.current) {
-          return;
-        }
-        setPhotos((current) => {
-          if (!current.some((item) => item.id === id)) {
-            releaseStylePreview(id);
-            return current;
-          }
-          return current.map((item) => {
-            if (item.id !== id) {
-              return item;
-            }
-            const next = { ...item.previews, ...previews };
-            if (item.style) {
-              const sharper = renderSheetStylePreview(id, item.style);
-              if (sharper) {
-                next[item.style] = sharper;
-              }
-            }
-            return { ...item, previews: next, previewsReady: true };
-          });
-        });
-      })();
-    }
-  }, [photos]);
-
-  useEffect(() => {
-    for (const photo of photos) {
-      if (!photo.previewsReady || !timedPhotosRef.current.has(photo.id) || markedPreviewsRef.current.has(photo.id)) {
+      if (!timedPhotosRef.current.has(photo.id) || markedPreviewsRef.current.has(photo.id)) {
         continue;
       }
       markedPreviewsRef.current.add(photo.id);
@@ -547,8 +489,6 @@ export function StickerCreator({ initialSheetId }: { initialSheetId: string | nu
           storedUrl: null,
           style,
           results: {},
-          previews: {},
-          previewsReady: false,
           uploadFailed: false,
           localOnly: false,
           error: null,
@@ -633,8 +573,6 @@ export function StickerCreator({ initialSheetId }: { initialSheetId: string | nu
   }
 
   function removePhoto(id: string) {
-    releaseStylePreview(id);
-    previewRunsRef.current.delete(id);
     setPhotoNote(null);
     setPhotos((current) => {
       const photo = current.find((item) => item.id === id);
@@ -649,11 +587,9 @@ export function StickerCreator({ initialSheetId }: { initialSheetId: string | nu
     if (style && photo.localOnly) {
       return { ...photo, error: LOCAL_ONLY_AI_ERROR };
     }
-    const sharper = style ? renderSheetStylePreview(photo.id, style) : null;
     return {
       ...photo,
       style,
-      previews: sharper && style ? { ...photo.previews, [style]: sharper } : photo.previews,
       error: photo.uploadFailed ? photo.error : null,
     };
   }
@@ -882,13 +818,17 @@ export function StickerCreator({ initialSheetId }: { initialSheetId: string | nu
                         }}
                         className="thumb"
                       >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={displaySrc(displayUrl(photo))} alt="" />
-                        <span>
-                          {styleLabel(photo.style) ?? "Photo"}
+                        <span className="thumb-frame">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={displaySrc(photo.previewUrl)} alt="" />
+                          {photo.style ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img className="thumb-sample" src={`/styles/${photo.style}.webp`} alt="" />
+                          ) : null}
                         </span>
-                        {styling ? <span className="muted">Styling…</span> : null}
-                        {photo.error && !styling ? <span className="alert">Needs a look</span> : null}
+                        <span className="thumb-label">{styleLabel(photo.style) ?? "Photo"}</span>
+                        {styling ? <span className="thumb-label muted">Styling…</span> : null}
+                        {photo.error && !styling ? <span className="thumb-label alert">Needs a look</span> : null}
                       </button>
                       <button
                         type="button"
@@ -943,6 +883,25 @@ export function StickerCreator({ initialSheetId }: { initialSheetId: string | nu
                   {PHOTO_LIMIT_MESSAGE}
                 </p>
               ) : null}
+              {selected?.style ? (
+                <p className="look-note">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={`/styles/${selected.style}.webp`} alt="" />
+                  <span>
+                    {styleLabel(selected.style)}. Your photo stays as-is here. This look is applied when you download.
+                  </span>
+                </p>
+              ) : null}
+              {photos.length > 1 ? (
+                <button
+                  type="button"
+                  onClick={() => applyStyleToAll(selected?.style ?? "photo")}
+                  disabled={finishing || (Boolean(selected?.style) && !rightsConfirmed)}
+                  className="btn btn-wrap"
+                >
+                  Use on every photo
+                </button>
+              ) : null}
             </div>
           )}
           {photos.length === 0 ? (
@@ -988,22 +947,11 @@ export function StickerCreator({ initialSheetId }: { initialSheetId: string | nu
               label={`Style for photo ${selectedIndex + 1}`}
               value={selected.style ?? "photo"}
               photoUrl={displaySrc(selected.previewUrl)}
-              previews={selected.previews}
               disabled={finishing}
               rightsConfirmed={rightsConfirmed}
               hintId={rightsHintId}
               onChange={(value) => chooseStyle(selected.id, value)}
             />
-            {photos.length > 1 ? (
-              <button
-                type="button"
-                onClick={() => applyStyleToAll(selected.style ?? "photo")}
-                disabled={finishing || (Boolean(selected.style) && !rightsConfirmed)}
-                className="btn"
-              >
-                Use on every photo
-              </button>
-            ) : null}
           </div>
         ) : null}
       </div>
