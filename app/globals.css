@@ -736,6 +736,53 @@ button.btn.btn-wrap {
   box-shadow: 0 0 0 1px var(--color-ink);
 }
 
+.thumb-shimmer {
+  position: absolute;
+  inset: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  pointer-events: none;
+  background: rgba(255, 250, 246, 0.28);
+}
+
+.thumb-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 28%, rgba(255, 250, 246, 0.78) 50%, transparent 72%);
+  background-size: 220% 100%;
+  animation: thumb-shimmer 1.3s ease-in-out infinite;
+}
+
+.thumb-spinner {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  border: 2px solid var(--color-ink);
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: thumb-spin 0.8s linear infinite;
+}
+
+@keyframes thumb-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+
+@keyframes thumb-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thumb-shimmer::after,
+  .thumb-spinner {
+    animation: none;
+  }
+}
+
 .look-note {
   display: flex;
   align-items: center;

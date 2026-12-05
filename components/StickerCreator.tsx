@@ -31,11 +31,29 @@ import {
   type SheetPreset,
 } from "@/lib/sheets";
 import type { SheetBackground, SheetCount, SheetSize } from "@/lib/sticker-sheet";
-import { isStickerStyle, STICKER_STYLES, STYLE_LABELS, styleLabel, type StickerStyle } from "@/lib/sticker-styles";
+import {
+  createStyleJobs,
+  makingLookCopy,
+  previewFallbackCopy,
+  resolveCachedUrl,
+  rewriteStyleCacheKey,
+  styleObjectPath,
+  type StyleFallback,
+  type StyleJobResult,
+} from "@/lib/style-cache";
+import { isStickerStyle, STICKER_STYLES, STYLE_LABELS, STYLE_PROMPTS, styleLabel, type StickerStyle } from "@/lib/sticker-styles";
 import { createClient } from "@/lib/supabase/client";
 
 const MAX_PHOTOS = 8;
 const PHOTO_LIMIT_MESSAGE = "You can add up to 8 photos.";
+const PROJECT_URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
+
+/**
+ * One job per cache key for this page load. A second pick, or a download that
+ * starts while the preview is still running, joins the same promise. The paid
+ * call happens inside `start`, so a joined job is not counted again.
+ */
+const styleJobs = createStyleJobs();
 
 type SheetPhoto = {
   id: string;
@@ -43,11 +61,19 @@ type SheetPhoto = {
   storedUrl: string | null;
   style: StickerStyle | null;
   results: Partial<Record<StickerStyle, string>>;
+  /** `styleCacheKey` for each entry in `results`. Empty for a sheet saved before previews. */
+  resultKeys: Partial<Record<StickerStyle, string>>;
+  fallbacks: Partial<Record<StickerStyle, StyleFallback>>;
+  pendingKey: string | null;
   uploadFailed: boolean;
   /** Added while signed out: kept in this browser only, never uploaded, so AI styles are unavailable for it. */
   localOnly: boolean;
   error: string | null;
 };
+
+function blankLook(): Pick<SheetPhoto, "results" | "resultKeys" | "fallbacks" | "pendingKey"> {
+  return { results: {}, resultKeys: {}, fallbacks: {}, pendingKey: null };
+}
 
 const LOCAL_ONLY_AI_ERROR = "This photo stayed on this device. Remove it and add it again to use AI styles.";
 
@@ -55,35 +81,148 @@ async function requestStyledImage(
   imageUrl: string,
   style: StickerStyle,
   rightsConfirmed: boolean,
-): Promise<{ imageUrl?: string; error?: string; needsRetry?: boolean }> {
-  const response = await fetch("/api/generate", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ imageUrl, style, rightsConfirmed }),
+  ensureSession: () => Promise<{ ok: boolean }>,
+): Promise<StyleJobResult> {
+  async function once(): Promise<StyleJobResult & { needsRetry?: boolean }> {
+    try {
+      const response = await fetch("/api/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ imageUrl, style, rightsConfirmed }),
+      });
+      let payload: { imageUrl?: string; error?: string; code?: string } = {};
+      try {
+        payload = (await response.json()) as typeof payload;
+      } catch {
+        payload = {};
+      }
+      if (response.ok && payload.imageUrl) {
+        return { imageUrl: payload.imageUrl, status: 200, code: null };
+      }
+      if (response.status === 401) {
+        return {
+          status: 401,
+          code: payload.code ?? null,
+          error: "We couldn't style this photo. Try choosing the style again.",
+          needsRetry: true,
+        };
+      }
+      return {
+        status: response.status,
+        code: payload.code ?? null,
+        error: payload.error ?? "We couldn't style this photo. Please try again.",
+      };
+    } catch {
+      return { status: 0, code: null, error: "We couldn't style this photo. Please try again." };
+    }
+  }
+
+  let result = await once();
+  if (result.needsRetry) {
+    const session = await ensureSession();
+    if (session.ok) {
+      result = await once();
+    }
+  }
+  return result;
+}
+
+function resolvedStyle(photo: SheetPhoto) {
+  if (!photo.style) {
+    return { url: null, key: null, reason: "miss" as const };
+  }
+  return resolveCachedUrl({
+    objectPath: photo.storedUrl ? styleObjectPath(photo.storedUrl, PROJECT_URL) : null,
+    style: photo.style,
+    prompt: STYLE_PROMPTS[photo.style],
+    results: photo.results,
+    keys: photo.resultKeys,
   });
-  let payload: { imageUrl?: string; error?: string; code?: string } = {};
-  try {
-    payload = (await response.json()) as typeof payload;
-  } catch {
-    payload = {};
-  }
-  if (response.ok && payload.imageUrl) {
-    return { imageUrl: payload.imageUrl };
-  }
-  if (response.status === 401) {
-    return { error: "We couldn't style this photo. Try choosing the style again.", needsRetry: true };
-  }
-  if (response.status === 429 || response.status === 503) {
-    return { error: payload.error ?? "That's a lot of styles just now. Please wait and try again." };
-  }
-  return { error: payload.error ?? "We couldn't style this photo. Please try again." };
 }
 
 function displayUrl(photo: SheetPhoto) {
-  if (photo.style && photo.results[photo.style]) {
-    return photo.results[photo.style] as string;
+  return resolvedStyle(photo).url ?? photo.previewUrl;
+}
+
+function tileState(photo: SheetPhoto, rightsOn: boolean): "photo" | "pending" | "ready" | "sample" {
+  if (!photo.style) {
+    return "photo";
   }
-  return photo.previewUrl;
+  const resolved = resolvedStyle(photo);
+  if (resolved.url) {
+    return "ready";
+  }
+  const fallback = photo.fallbacks[photo.style];
+  if ((fallback && resolved.key && fallback.key === resolved.key) || photo.uploadFailed || photo.localOnly) {
+    return "sample";
+  }
+  const inFlight = Boolean(resolved.key && photo.pendingKey === resolved.key);
+  if (inFlight || rightsOn) {
+    return "pending";
+  }
+  return "sample";
+}
+
+function lookNoteFor(photo: SheetPhoto | null, rightsOn: boolean): { text: string; showSample: boolean } | null {
+  if (!photo?.style || photo.uploadFailed || photo.localOnly) {
+    return null;
+  }
+  const label = styleLabel(photo.style) ?? "This look";
+  const state = tileState(photo, rightsOn);
+  if (state === "pending") {
+    return { text: makingLookCopy(label), showSample: false };
+  }
+  if (state !== "sample") {
+    return null;
+  }
+  const fallback = photo.fallbacks[photo.style];
+  if (!fallback) {
+    return null;
+  }
+  const copy = previewFallbackCopy({
+    label,
+    status: fallback.status,
+    code: fallback.code,
+    message: fallback.message,
+  });
+  return { text: copy.text, showSample: true };
+}
+
+function applyJobResult(
+  item: SheetPhoto,
+  id: string,
+  style: StickerStyle,
+  key: string,
+  promise: Promise<StyleJobResult>,
+  result: StyleJobResult,
+): SheetPhoto {
+  if (item.id !== id || styleJobs.promise(key) !== promise) {
+    return item;
+  }
+  if (result.imageUrl) {
+    const fallbacks = { ...item.fallbacks };
+    delete fallbacks[style];
+    return {
+      ...item,
+      results: { ...item.results, [style]: result.imageUrl },
+      resultKeys: { ...item.resultKeys, [style]: key },
+      fallbacks,
+      pendingKey: item.pendingKey === key ? null : item.pendingKey,
+    };
+  }
+  return {
+    ...item,
+    fallbacks: {
+      ...item.fallbacks,
+      [style]: {
+        key,
+        status: result.status,
+        code: result.code,
+        message: result.error ?? null,
+      },
+    },
+    pendingKey: item.pendingKey === key ? null : item.pendingKey,
+  };
 }
 
 function StyleChoices({
@@ -296,6 +435,12 @@ export function StickerCreator({ initialSheetId }: { initialSheetId: string | nu
                     rewriteStorageOwner(url, body.fromId as string, body.toId as string),
                   ]),
                 ),
+                resultKeys: Object.fromEntries(
+                  Object.entries(photo.resultKeys ?? {}).map(([key, version]) => [
+                    key,
+                    rewriteStyleCacheKey(version, body.fromId as string, body.toId as string),
+                  ]),
+                ),
               }));
             }
             if (body.sheetsNote) {
@@ -333,12 +478,21 @@ export function StickerCreator({ initialSheetId }: { initialSheetId: string | nu
               results[key] = url;
             }
           }
+          const resultKeys: SheetPhoto["resultKeys"] = {};
+          for (const [key, version] of Object.entries(photo.resultKeys ?? {})) {
+            if (isStickerStyle(key) && version) {
+              resultKeys[key] = version;
+            }
+          }
           return {
             id: photo.id,
             previewUrl: photo.storedUrl,
             storedUrl: photo.storedUrl,
             style,
             results,
+            resultKeys,
+            fallbacks: {},
+            pendingKey: null,
             uploadFailed: false,
             localOnly: false,
             error: null,
@@ -439,6 +593,7 @@ export function StickerCreator({ initialSheetId }: { initialSheetId: string | nu
               previewUrl: item.imageUrl,
               storedUrl: item.photoUrl,
               style,
+              ...blankLook(),
               results: style && item.imageUrl !== item.photoUrl ? { [style]: item.imageUrl } : {},
               uploadFailed: false,
               localOnly: false,
@@ -464,6 +619,58 @@ export function StickerCreator({ initialSheetId }: { initialSheetId: string | nu
     }
   }, [photos]);
 
+  useEffect(() => {
+    if (!rightsConfirmed) {
+      return;
+    }
+    const marks: { id: string; key: string }[] = [];
+    for (const photo of photos) {
+      if (!photo.style || !photo.storedUrl || photo.localOnly || photo.uploadFailed) {
+        continue;
+      }
+      const resolved = resolvedStyle(photo);
+      if (resolved.url || !resolved.key) {
+        continue;
+      }
+      const fallback = photo.fallbacks[photo.style];
+      if (fallback && fallback.key === resolved.key) {
+        continue;
+      }
+      const key = resolved.key;
+      const style = photo.style;
+      const id = photo.id;
+      const storedUrl = photo.storedUrl;
+      const existing = styleJobs.promise(key);
+      if (!existing) {
+        const promise = styleJobs.run(key, () => requestStyledImage(storedUrl, style, true, () => ensureRef.current()));
+        void promise.then((result) => {
+          if (!mountedRef.current) {
+            return;
+          }
+          setPhotos((current) => current.map((item) => applyJobResult(item, id, style, key, promise, result)));
+        });
+      }
+      if (photo.pendingKey !== key) {
+        marks.push({ id, key });
+      }
+    }
+    if (!marks.length) {
+      return;
+    }
+    setPhotos((current) => {
+      let changed = false;
+      const next = current.map((item) => {
+        const mark = marks.find((entry) => entry.id === item.id);
+        if (!mark || item.pendingKey === mark.key) {
+          return item;
+        }
+        changed = true;
+        return { ...item, pendingKey: mark.key };
+      });
+      return changed ? next : current;
+    });
+  }, [photos, rightsConfirmed]);
+
   async function prepareSession() {
     try {
       const result = await ensureAnonymousSession();
@@ -488,7 +695,7 @@ export function StickerCreator({ initialSheetId }: { initialSheetId: string | nu
           previewUrl: photo.previewUrl,
           storedUrl: null,
           style,
-          results: {},
+          ...blankLook(),
           uploadFailed: false,
           localOnly: false,
           error: null,
@@ -587,9 +794,15 @@ export function StickerCreator({ initialSheetId }: { initialSheetId: string | nu
     if (style && photo.localOnly) {
       return { ...photo, error: LOCAL_ONLY_AI_ERROR };
     }
+    const fallbacks = { ...photo.fallbacks };
+    if (style && fallbacks[style]) {
+      styleJobs.forget(fallbacks[style].key);
+      delete fallbacks[style];
+    }
     return {
       ...photo,
       style,
+      fallbacks,
       error: photo.uploadFailed ? photo.error : null,
     };
   }
@@ -635,33 +848,47 @@ export function StickerCreator({ initialSheetId }: { initialSheetId: string | nu
         message: "We still need one photo saved before that look can be finished. Try adding it again.",
       };
     }
-    const pending = styled.filter((photo) => photo.style && photo.storedUrl && !photo.results[photo.style]);
-    setFinishing(pending.length > 0);
+    const needed = styled.filter((photo) => photo.style && photo.storedUrl && !resolvedStyle(photo).url);
+    setFinishing(needed.length > 0);
     try {
       const settled = await Promise.all(
-        pending.map(async (photo) => {
+        needed.map(async (photo) => {
           const style = photo.style as StickerStyle;
-          let payload = await requestStyledImage(photo.storedUrl as string, style, true);
-          if (!payload.imageUrl && payload.needsRetry) {
-            const session = await ensureRef.current();
-            if (session.ok) {
-              payload = await requestStyledImage(photo.storedUrl as string, style, true);
+          const resolved = resolvedStyle(photo);
+          const key = resolved.key ?? `${photo.id}|${style}`;
+          const existing = styleJobs.promise(key);
+          if (existing) {
+            const joined = await existing;
+            if (joined.imageUrl) {
+              return { id: photo.id, style, key, payload: joined };
             }
+            styleJobs.forget(key);
           }
-          return { id: photo.id, style, payload };
+          const promise = styleJobs.run(key, () =>
+            requestStyledImage(photo.storedUrl as string, style, true, () => ensureRef.current()),
+          );
+          const payload = await promise;
+          return { id: photo.id, style, key, payload };
         }),
       );
-      const finished = new Map(
-        settled.filter((item) => item.payload.imageUrl).map((item) => [item.id, item.payload.imageUrl as string]),
-      );
-      if (finished.size) {
+      const finished = settled.filter((item) => item.payload.imageUrl);
+      if (finished.length) {
         setPhotos((current) =>
           current.map((photo) => {
-            const url = finished.get(photo.id);
-            if (!url || !photo.style) {
+            const match = finished.find((item) => item.id === photo.id);
+            if (!match?.payload.imageUrl || !photo.style) {
               return photo;
             }
-            return { ...photo, results: { ...photo.results, [photo.style]: url }, error: null };
+            const fallbacks = { ...photo.fallbacks };
+            delete fallbacks[photo.style];
+            return {
+              ...photo,
+              results: { ...photo.results, [photo.style]: match.payload.imageUrl },
+              resultKeys: { ...photo.resultKeys, [photo.style]: match.key },
+              fallbacks,
+              pendingKey: photo.pendingKey === match.key ? null : photo.pendingKey,
+              error: null,
+            };
           }),
         );
       }
@@ -673,7 +900,7 @@ export function StickerCreator({ initialSheetId }: { initialSheetId: string | nu
         if (!photo.style) {
           return photo.previewUrl;
         }
-        return finished.get(photo.id) ?? photo.results[photo.style] ?? "";
+        return settled.find((item) => item.id === photo.id)?.payload.imageUrl ?? resolvedStyle(photo).url ?? "";
       });
       if (urls.some((url) => !url)) {
         return { ok: false, message: "We couldn't finish this sheet. Please try again." };
@@ -693,6 +920,7 @@ export function StickerCreator({ initialSheetId }: { initialSheetId: string | nu
         storedUrl: photo.storedUrl,
         style: photo.style,
         results: photo.results,
+        resultKeys: photo.resultKeys,
       })),
       selectedId,
       settings: settingsRef.current,
@@ -719,6 +947,12 @@ export function StickerCreator({ initialSheetId }: { initialSheetId: string | nu
           results: Object.fromEntries(
             Object.entries(photo.results).map(([key, url]) => [key, url ? rewriteStorageOwner(url, fromId, toId) : url]),
           ) as SheetPhoto["results"],
+          resultKeys: Object.fromEntries(
+            Object.entries(photo.resultKeys).map(([key, version]) => [
+              key,
+              version ? rewriteStyleCacheKey(version, fromId, toId) : version,
+            ]),
+          ) as SheetPhoto["resultKeys"],
         })),
       );
     }
@@ -733,10 +967,12 @@ export function StickerCreator({ initialSheetId }: { initialSheetId: string | nu
   }
 
   const selected = photos.find((photo) => photo.id === selectedId) ?? photos[0] ?? null;
+  const selectedNote = lookNoteFor(selected, rightsConfirmed);
   const selectedIndex = selected ? photos.findIndex((photo) => photo.id === selected.id) : -1;
   const first = photos[0];
-  const firstStyled = first?.style ? first.results[first.style] : null;
-  const stylingCount = finishing ? photos.filter((photo) => photo.style && !photo.results[photo.style]).length : 0;
+  const firstResolved = first ? resolvedStyle(first) : null;
+  const firstStyled = firstResolved?.url ?? null;
+  const stylingCount = finishing ? photos.filter((photo) => photo.style && !resolvedStyle(photo).url).length : 0;
 
   const demoOptions = [
     { id: "photo", name: "Photo", image: null as string | null },
@@ -805,13 +1041,17 @@ export function StickerCreator({ initialSheetId }: { initialSheetId: string | nu
               <p className="muted">One photo or a bunch. Tap one, then pick its look.</p>
               <ul className="live-photos">
                 {photos.map((photo, index) => {
-                  const styling = finishing && Boolean(photo.style && !photo.results[photo.style]);
+                  const state = tileState(photo, rightsConfirmed);
                   const active = photo.id === selected?.id;
+                  const label = styleLabel(photo.style) ?? "Photo";
+                  const styledUrl = state === "ready" ? resolvedStyle(photo).url : null;
                   return (
                     <li key={photo.id}>
                       <button
                         type="button"
                         aria-pressed={active}
+                        aria-busy={state === "pending" || undefined}
+                        data-look-state={state}
                         onClick={() => {
                           selectedIntentRef.current = photo.id;
                           setSelectedId(photo.id);
@@ -820,15 +1060,19 @@ export function StickerCreator({ initialSheetId }: { initialSheetId: string | nu
                       >
                         <span className="thumb-frame">
                           {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img src={displaySrc(photo.previewUrl)} alt="" />
-                          {photo.style ? (
+                          <img src={displaySrc(styledUrl ?? photo.previewUrl)} alt="" />
+                          {state === "sample" && photo.style ? (
                             // eslint-disable-next-line @next/next/no-img-element
                             <img className="thumb-sample" src={`/styles/${photo.style}.webp`} alt="" />
                           ) : null}
+                          {state === "pending" ? (
+                            <span className="thumb-shimmer" aria-hidden="true">
+                              <span className="thumb-spinner" />
+                            </span>
+                          ) : null}
                         </span>
-                        <span className="thumb-label">{styleLabel(photo.style) ?? "Photo"}</span>
-                        {styling ? <span className="thumb-label muted">Styling…</span> : null}
-                        {photo.error && !styling ? <span className="thumb-label alert">Needs a look</span> : null}
+                        <span className="thumb-label">{state === "pending" ? makingLookCopy(label) : label}</span>
+                        {photo.error && state !== "pending" ? <span className="thumb-label alert">Needs a look</span> : null}
                       </button>
                       <button
                         type="button"
@@ -883,13 +1127,13 @@ export function StickerCreator({ initialSheetId }: { initialSheetId: string | nu
                   {PHOTO_LIMIT_MESSAGE}
                 </p>
               ) : null}
-              {selected?.style ? (
-                <p className="look-note">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={`/styles/${selected.style}.webp`} alt="" />
-                  <span>
-                    {styleLabel(selected.style)}. Your photo stays as-is here. This look is applied when you download.
-                  </span>
+              {selectedNote && selected?.style ? (
+                <p className="look-note" role="status">
+                  {selectedNote.showSample ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={`/styles/${selected.style}.webp`} alt="" />
+                  ) : null}
+                  <span>{selectedNote.text}</span>
                 </p>
               ) : null}
               {photos.length > 1 ? (

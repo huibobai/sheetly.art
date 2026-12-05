@@ -186,7 +186,7 @@ export function StickerSheet({
   generatedStyle: string | null;
   pendingStyles: number;
   preset: SheetPreset | null;
-  /** Builds the print file. Full-quality looks are fetched here, not while browsing. */
+  /** Builds the print file. A look already previewed is reused; others are fetched here. */
   prepareDownload?: () => Promise<{ ok: true; urls: string[] } | { ok: false; message: string }>;
   sheetPhotos: { storedUrl: string | null; style: string | null; displayUrl: string }[];
   autoDownload?: boolean;

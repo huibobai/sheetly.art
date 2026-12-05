@@ -21,6 +21,8 @@ export type SheetStatePhoto = {
   storedUrl: string;
   style: string | null;
   results: Record<string, string>;
+  /** Cache keys (object path + style + prompt version) for `results`. Missing on older snapshots. */
+  resultKeys: Record<string, string>;
 };
 
 export type SheetStateSettings = {
@@ -116,13 +118,32 @@ function validPhoto(value: unknown): SheetStatePhoto | null {
       results[key] = parsed;
     }
   }
-  return { id: record.id, storedUrl, style, results };
+  const resultKeys: Record<string, string> = {};
+  const rawKeys = (record as { resultKeys?: unknown }).resultKeys;
+  if (rawKeys && typeof rawKeys === "object" && !Array.isArray(rawKeys)) {
+    for (const [key, version] of Object.entries(rawKeys as Record<string, unknown>)) {
+      if (key.length > 40 || typeof version !== "string" || version.length > 240 || version.length < 4) {
+        continue;
+      }
+      if (!/^[0-9a-z./|-]+$/i.test(version)) {
+        continue;
+      }
+      resultKeys[key] = version;
+    }
+  }
+  return { id: record.id, storedUrl, style, results, resultKeys };
 }
 
 export function buildSheetState(input: {
   intent: SheetStateIntent;
   guestUserId: string | null;
-  photos: { id: string; storedUrl: string | null; style: string | null; results: Partial<Record<string, string>> }[];
+  photos: {
+    id: string;
+    storedUrl: string | null;
+    style: string | null;
+    results: Partial<Record<string, string>>;
+    resultKeys?: Partial<Record<string, string>>;
+  }[];
   selectedId: string | null;
   settings: SheetStateSettings;
 }): { ok: true; value: SheetState } | { ok: false; reason: "no-stored-photos" | "too-large" | "invalid" } {
