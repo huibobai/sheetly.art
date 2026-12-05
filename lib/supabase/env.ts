@@ -21,6 +21,12 @@
  * - CRON_SECRET (server only; Vercel Cron sends it as a Bearer token)
  * - NEXT_PUBLIC_POPUP_ENABLED (optional; 0 or false hides the pop-up)
  * - SUPABASE_SECRET_KEY or SUPABASE_SERVICE_ROLE_KEY (optional service role)
+ * Paid downloads (server only, never NEXT_PUBLIC_):
+ * - PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET (sandbox app; missing = payments unavailable)
+ * - PAYPAL_API_BASE (default https://api-m.sandbox.paypal.com; live host refused unless PAYPAL_ENV=live)
+ * - PAYPAL_WEBHOOK_ID (optional; the webhook route is 404 until this is set)
+ * - DOWNLOAD_SIGNING_SECRET (production fails closed if absent; preview may derive a key from WAITLIST_SIGNING_SECRET)
+ * - ABUSE_DOWNLOAD_IP_HOUR / ABUSE_DOWNLOAD_IP_DAY / ABUSE_DOWNLOAD_GLOBAL_DAY (optional)
  */
 
 export function supabaseUrl() {
