@@ -108,7 +108,7 @@ test("order and checkout paths are blocked, the sticker maker is not", () => {
   for (const path of ["/order", "/orders/1", "/checkout", "/buy", "/cart", "/pay", "/payment", "/api/checkout", "/api/orders/abc"]) {
     assert.equal(isBlockedOrderPath(path), true, path);
   }
-  for (const path of ["/", "/waitlist", "/api/generate", "/api/waitlist", "/sheets", "/ordering"]) {
+  for (const path of ["/", "/waitlist", "/api/generate", "/api/waitlist", "/sheets", "/ordering", "/api/pack/create", "/pack/return", "/api/paypal/webhook", "/api/download/grant"]) {
     assert.equal(isBlockedOrderPath(path), false, path);
   }
 });

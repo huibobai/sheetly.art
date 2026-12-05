@@ -1,6 +1,14 @@
 import type { Metadata } from "next";
 import { LegalDocument, LegalEmailLink, LegalLinks, LegalSection } from "@/components/LegalDocument";
 import { LegalTextLink } from "@/components/LegalTextLink";
+import {
+  DEVICE_COOKIE,
+  DOWNLOAD_RETENTION_DAYS,
+  FREE_DOWNLOADS,
+  FREE_DOWNLOADS_PER_IP,
+  PACK_NAME,
+  PACK_PRICE_USD,
+} from "@/lib/download-policy";
 import { GUEST_TRANSFER_COOKIE } from "@/lib/guest-migrate";
 import { RIGHTS_SESSION_KEY } from "@/lib/legal";
 import { SHEET_STATE_STORAGE_KEY } from "@/lib/sheet-state";
@@ -43,6 +51,20 @@ export default function PrivacyPage() {
             one network cannot keep making free AI styles. This is not a log of every page you open.
           </li>
           <li>
+            A device cookie named <code>{DEVICE_COOKIE}</code>. It is httpOnly, lasts {DOWNLOAD_RETENTION_DAYS} days,
+            and holds a random id for this browser. It is not your name.
+          </li>
+          <li>
+            Download counts for that device id, for a hash of the network address (not the address itself), and for
+            your account id when you are signed in. These give you {FREE_DOWNLOADS} free downloads and limit abuse. A
+            shared network can still receive up to {FREE_DOWNLOADS_PER_IP} free downloads, so the first people on it
+            are not locked out.
+          </li>
+          <li>
+            For a paid {PACK_NAME}: the order id, the capture id, the amount (${PACK_PRICE_USD}), and whether it
+            completed. PayPal is the payment processor. We do not store card numbers or payment passwords.
+          </li>
+          <li>
             The rights tick, stored in this browser tab only, under <code>{RIGHTS_SESSION_KEY}</code>. The AI request
             also sends a yes/no so the server can refuse a style when the answer is no. We do not put your name in
             that field.
@@ -56,12 +78,13 @@ export default function PrivacyPage() {
         <ul className="list-disc space-y-2 pl-5">
           <li>
             <span className="font-medium">You asked us to.</span> Storing the photo, building the sheet, signing you
-            in, and sending a sign-in code. In EU terms, that is a contract, or steps you asked for before one.
+            in, sending a sign-in code, and delivering a paid {PACK_NAME}. In EU terms, that is a contract, or steps
+            you asked for before one.
           </li>
           <li>
             <span className="font-medium">Keeping the service workable.</span> Quota counters, the guest IP counter,
-            and the safety check that drops a flagged picture. In EU terms, that is a legitimate interest. The counters
-            are limited to that job.
+            the hashed network address used for the {FREE_DOWNLOADS} free downloads, and the safety check that drops a
+            flagged picture. In EU terms, that is a legitimate interest. The counters are limited to that job.
           </li>
           <li>
             <span className="font-medium">You choose the sign-in.</span> Email, or a Google account. You do not have to
@@ -82,7 +105,11 @@ export default function PrivacyPage() {
           </li>
           <li>
             <span className="font-medium">Website hosting.</span> On requests that reach the host, we read the visitor
-            IP it passes through, for the guest quota only.
+            IP it passes through, for the guest quota and to make the download-count hash.
+          </li>
+          <li>
+            <span className="font-medium">Payments.</span> PayPal handles a {PACK_NAME}. We send the amount and our
+            purchase id. We do not send your photos, and we do not receive your card number.
           </li>
           <li>
             <span className="font-medium">AI styles.</span> Only when you download a sheet in an AI look. Browsing
@@ -100,6 +127,10 @@ export default function PrivacyPage() {
         <p>This app does not set an advertising cookie.</p>
         <ul className="list-disc space-y-2 pl-5">
           <li>A sign-in cookie, so you stay signed in.</li>
+          <li>
+            A long-lived httpOnly cookie named <code>{DEVICE_COOKIE}</code>. It lasts {DOWNLOAD_RETENTION_DAYS} days
+            and is how we count free downloads on this browser.
+          </li>
           <li>
             A short-lived httpOnly cookie named <code>{GUEST_TRANSFER_COOKIE}</code> when a guest session is carried
             across Google sign-in. It holds a guest access token. It lasts at most ten minutes and is cleared when the
@@ -125,6 +156,11 @@ export default function PrivacyPage() {
           We do not automatically delete your photos, your sheets, or your account after a set number of days. That
           deletion flow is not built. There is no delete button for an account. Photos and sheets stay until you ask
           us to delete them, or we remove them (for example after a report).
+        </p>
+        <p>
+          Download counts and pack records are kept for {DOWNLOAD_RETENTION_DAYS} days. That is how long the{" "}
+          {FREE_DOWNLOADS} free downloads, and a refund or a dispute, need them. They are separate from the short
+          counters below.
         </p>
         <p>
           Quota counters are the exception. The database function that counts AI styles is written to delete that

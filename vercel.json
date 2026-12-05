@@ -16,6 +16,21 @@
     "app/api/download-auth/route.ts": {
       "regions": ["dub1"]
     },
+    "app/api/download/grant/route.ts": {
+      "regions": ["dub1"]
+    },
+    "app/api/pack/create/route.ts": {
+      "regions": ["dub1"]
+    },
+    "app/api/pack/capture/route.ts": {
+      "regions": ["dub1"]
+    },
+    "app/pack/return/route.ts": {
+      "regions": ["dub1"]
+    },
+    "app/api/paypal/webhook/route.ts": {
+      "regions": ["dub1"]
+    },
     "app/api/guest-handoff/route.ts": {
       "regions": ["dub1"]
     },

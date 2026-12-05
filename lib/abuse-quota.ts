@@ -21,9 +21,14 @@
  * - ABUSE_SHEET_IP_HOUR        default 240
  * - ABUSE_SHEET_IP_DAY         default 1200
  * - ABUSE_SHEET_GLOBAL_DAY     default 20000
+ *
+ * Downloads and pack creation (not the image bytes; those stay on the sheet scope):
+ * - ABUSE_DOWNLOAD_IP_HOUR     default 40
+ * - ABUSE_DOWNLOAD_IP_DAY      default 80
+ * - ABUSE_DOWNLOAD_GLOBAL_DAY  default 4000
  */
 
-export const ABUSE_SCOPES = ["generate", "upload", "sheet"] as const;
+export const ABUSE_SCOPES = ["generate", "upload", "sheet", "download"] as const;
 export type AbuseScope = (typeof ABUSE_SCOPES)[number];
 
 export type AbuseLimits = {
@@ -36,6 +41,7 @@ export const DEFAULT_ABUSE_LIMITS: Record<AbuseScope, AbuseLimits> = {
   generate: { ipHour: 12, ipDay: 24, globalDay: 60 },
   upload: { ipHour: 40, ipDay: 80, globalDay: 1500 },
   sheet: { ipHour: 240, ipDay: 1200, globalDay: 20000 },
+  download: { ipHour: 40, ipDay: 80, globalDay: 4000 },
 };
 
 const ENV_KEYS: Record<AbuseScope, { ipHour: string; ipDay: string; globalDay: string }> = {
@@ -53,6 +59,11 @@ const ENV_KEYS: Record<AbuseScope, { ipHour: string; ipDay: string; globalDay: s
     ipHour: "ABUSE_SHEET_IP_HOUR",
     ipDay: "ABUSE_SHEET_IP_DAY",
     globalDay: "ABUSE_SHEET_GLOBAL_DAY",
+  },
+  download: {
+    ipHour: "ABUSE_DOWNLOAD_IP_HOUR",
+    ipDay: "ABUSE_DOWNLOAD_IP_DAY",
+    globalDay: "ABUSE_DOWNLOAD_GLOBAL_DAY",
   },
 };
 
@@ -121,6 +132,12 @@ const MESSAGES: Record<AbuseScope, Record<AbuseReason | "unavailable", string>> 
     ip_day: "That's enough sheet updates for today. Please try again tomorrow.",
     global_day: "Sheets are busy today. Please try again tomorrow.",
     unavailable: "We couldn't load that image just now. Please try again later.",
+  },
+  download: {
+    ip_hour: "That's a lot of downloads in one hour. Please wait and try again.",
+    ip_day: "That's enough downloads for today. Please try again tomorrow.",
+    global_day: "Downloads are busy today. Please try again tomorrow.",
+    unavailable: "Downloads aren't available right now. Please try again later.",
   },
 };
 

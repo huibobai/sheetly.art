@@ -13,6 +13,7 @@ test("open-access defaults stay conservative", () => {
   assert.deepEqual(DEFAULT_ABUSE_LIMITS.generate, { ipHour: 12, ipDay: 24, globalDay: 60 });
   assert.deepEqual(DEFAULT_ABUSE_LIMITS.upload, { ipHour: 40, ipDay: 80, globalDay: 1500 });
   assert.deepEqual(DEFAULT_ABUSE_LIMITS.sheet, { ipHour: 240, ipDay: 1200, globalDay: 20000 });
+  assert.deepEqual(DEFAULT_ABUSE_LIMITS.download, { ipHour: 40, ipDay: 80, globalDay: 4000 });
 });
 
 test("env overrides within 1..100000 are used and bad values fall back", () => {
@@ -47,7 +48,7 @@ test("the counter answer fails closed unless it is a known cap", () => {
 });
 
 test("cap messages are short, friendly, and do not ask anyone to sign in", () => {
-  for (const scope of ["generate", "upload", "sheet"]) {
+  for (const scope of ["generate", "upload", "sheet", "download"]) {
     for (const decision of [
       { allowed: false, reason: "ip_hour", retryAfterSeconds: 30 },
       { allowed: false, reason: "ip_day", retryAfterSeconds: 3600 },
