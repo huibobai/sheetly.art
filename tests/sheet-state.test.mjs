@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { SHEET_CUT_LINE, SIGN_IN_PRIVACY_NOTICE } from "../lib/copy.ts";
+import { SIGN_IN_PRIVACY_NOTICE } from "../lib/copy.ts";
 import {
   buildSheetState,
   clearSheetState,
@@ -94,5 +94,4 @@ test("sign-in note keeps the private-storage line and does not name an image ven
   assert.match(SIGN_IN_PRIVACY_NOTICE, /photo/i);
   assert.match(SIGN_IN_PRIVACY_NOTICE, /private storage/);
   assert.doesNotMatch(SIGN_IN_PRIVACY_NOTICE, /fal\.ai|Black Forest Labs|FLUX/i);
-  assert.equal(SHEET_CUT_LINE, "Dashed lines = where the scissors go");
 });

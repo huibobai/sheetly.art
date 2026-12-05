@@ -159,6 +159,15 @@ a.btn {
   white-space: nowrap;
 }
 
+button.btn.btn-wrap {
+  width: auto;
+  max-width: 100%;
+  white-space: normal;
+  line-height: 1.25;
+  text-align: center;
+  padding-block: 10px;
+}
+
 .hero {
   display: flex;
   align-items: center;
@@ -174,7 +183,7 @@ a.btn {
   display: grid;
   grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
   gap: var(--space-2xl);
-  align-items: center;
+  align-items: start;
   width: 100%;
   min-width: 0;
   padding-block: var(--space-lg);
@@ -198,11 +207,16 @@ a.btn {
 
 .bench-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 9.5rem;
+  grid-template-columns: minmax(0, 1fr) minmax(10.5rem, 12rem);
   gap: var(--space-md);
-  align-items: stretch;
+  align-items: start;
   min-width: 0;
-  overflow-x: clip;
+  max-width: 100%;
+}
+
+.bench-grid > * {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .sheet-stack {
@@ -411,9 +425,9 @@ a.btn {
 }
 
 .chip span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
 }
 
 .band {
@@ -434,10 +448,6 @@ a.btn {
 .band-print h2,
 .band-print p {
   color: var(--color-paper);
-}
-
-.band-cut {
-  padding-top: var(--section-gap-l);
 }
 
 .band-close {
@@ -503,30 +513,14 @@ a.btn {
   grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
   gap: var(--gap-columns);
   align-items: center;
+  min-width: 0;
+  max-width: 100%;
 }
 
-.cut-map {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-md);
-  min-height: 360px;
-  padding: var(--space-lg);
-  border: 2px dashed var(--color-ink);
-  border-radius: var(--radius-card);
-  background: var(--color-paper-3);
+.cut-layout > * {
+  min-width: 0;
+  max-width: 100%;
 }
-
-.cut-map span {
-  border: 2px dashed var(--color-ink);
-  border-radius: 14px;
-}
-
-.cut-map span:nth-child(1) { background: var(--color-sun); }
-.cut-map span:nth-child(2) { background: var(--color-mint); }
-.cut-map span:nth-child(3) { background: var(--color-accent-soft); }
-.cut-map span:nth-child(4) { background: var(--color-grape); }
-.cut-map span:nth-child(5) { background: var(--color-paper-2); }
-.cut-map span:nth-child(6) { background: var(--color-sun); }
 
 .site-footer {
   padding-block: var(--section-gap-s);
@@ -706,12 +700,62 @@ a.btn {
   background: var(--color-accent-soft);
 }
 
-.thumb img {
+.thumb-frame {
+  position: relative;
+  display: block;
+  min-width: 0;
+}
+
+.thumb-label {
+  display: block;
+  min-width: 0;
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.thumb-frame > img:first-child {
   aspect-ratio: 1;
   width: 100%;
   border-radius: 8px;
   object-fit: cover;
   background: var(--color-paper-2);
+}
+
+.thumb-sample {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 38%;
+  height: auto;
+  aspect-ratio: 1;
+  border: 2px solid var(--color-paper);
+  border-radius: 6px;
+  object-fit: cover;
+  background: var(--color-paper-2);
+  box-shadow: 0 0 0 1px var(--color-ink);
+}
+
+.look-note {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-width: 0;
+  margin: 0;
+}
+
+.look-note img {
+  width: 48px;
+  height: 48px;
+  flex: none;
+  border: 2px solid var(--color-ink);
+  border-radius: 8px;
+  object-fit: cover;
+  background: var(--color-paper-2);
+}
+
+.look-note span {
+  min-width: 0;
 }
 
 .remove-photo {
@@ -736,6 +780,8 @@ a.btn {
 }
 
 .panel {
+  min-width: 0;
+  max-width: 100%;
   padding: var(--space-lg);
   border: 2px solid var(--color-ink);
   border-radius: var(--radius-card);
@@ -842,10 +888,20 @@ a.btn {
 }
 
 .sheet-frame {
+  min-width: 0;
+  max-width: 100%;
   overflow: hidden;
   border: 2px solid var(--color-ink);
   border-radius: var(--radius-card);
   background: var(--color-paper-3);
+}
+
+.sheet-frame canvas {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  min-width: 0;
 }
 
 .upload-track {
@@ -977,8 +1033,8 @@ a.btn {
 }
 
 .muted { color: var(--color-muted); }
-.stack { display: grid; gap: var(--space-sm); }
-.stack-lg { display: grid; gap: var(--space-lg); }
+.stack { display: grid; gap: var(--space-sm); min-width: 0; max-width: 100%; }
+.stack-lg { display: grid; gap: var(--space-lg); min-width: 0; max-width: 100%; }
 
 @media (max-width: 60rem) {
   .stage-grid,
