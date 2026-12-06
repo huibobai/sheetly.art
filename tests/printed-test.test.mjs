@@ -7,7 +7,7 @@ import { printedDatabaseBlocked, printedTestEnabled } from "../lib/printed-test/
 import { allowPrintedRecipient, printedMessage, sendPrintedMessage } from "../lib/printed-test/email.ts";
 import { approveForReview, createPrintedOrder, markPaid, maySubmitForFulfilment, proofStep } from "../lib/printed-test/order.ts";
 import { assessPrintedPayPalOrder, printedCheckoutBody, printedPaypalCredentials } from "../lib/printed-test/paypal.ts";
-import { buildPrintSheet, printLayout, readPrintSpec } from "../lib/printed-test/print-file.ts";
+import { buildPrintSheet, buildStickerPng, printLayout, readPrintSpec } from "../lib/printed-test/print-file.ts";
 import { createDraftAndDelete, printfulDraftPayload } from "../lib/printed-test/printful.ts";
 import { reserveProofCall } from "../lib/printed-test/proof.ts";
 import { openOrders, sealOrders } from "../lib/printed-test/seal.ts";
@@ -228,6 +228,70 @@ test("a print file is A5 at 300 DPI in sRGB with gaps inside the border", async 
   assert.ok(red > 100, "subject remains");
   assert.ok(white > 100, "white die-cut border remains");
   assert.equal(blue, 0, "background is gone");
+});
+
+test("a print cutout drops a pale ledge and a dark line under the subject", async () => {
+  const width = 180;
+  const height = 240;
+  const raw = Buffer.alloc(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const index = (y * width + x) * 4;
+      const dx = x - 90;
+      const dy = y - 110;
+      const body = (dx * dx) / (46 * 46) + (dy * dy) / (70 * 70) < 1;
+      const ledge = y >= 176 && y <= 210 && x >= 40 && x <= 150;
+      const line = y >= 168 && y <= 172 && x >= 55 && x <= 130;
+      raw[index + 3] = 255;
+      if (body) {
+        raw[index] = 150;
+        raw[index + 1] = 90;
+        raw[index + 2] = 40;
+      } else if (line) {
+        raw[index] = 28;
+        raw[index + 1] = 28;
+        raw[index + 2] = 30;
+      } else if (ledge) {
+        raw[index] = 226;
+        raw[index + 1] = 224;
+        raw[index + 2] = 218;
+      } else {
+        raw[index] = 150;
+        raw[index + 1] = 186;
+        raw[index + 2] = 214;
+      }
+    }
+  }
+  const source = await sharp(raw, { raw: { width, height, channels: 4 } }).png().toBuffer();
+  const sticker = await buildStickerPng(source);
+  const decoded = await sharp(sticker).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  let pale = 0;
+  let dark = 0;
+  let fur = 0;
+  for (let index = 0; index < decoded.data.length; index += 4) {
+    const red = decoded.data[index];
+    const green = decoded.data[index + 1];
+    const blue = decoded.data[index + 2];
+    const alpha = decoded.data[index + 3];
+    if (alpha < 200) {
+      continue;
+    }
+    if (red > 245 && green > 245 && blue > 245) {
+      continue;
+    }
+    if (red > 200 && green > 200 && blue > 190) {
+      pale += 1;
+    }
+    if (red < 50 && green < 50 && blue < 55) {
+      dark += 1;
+    }
+    if (red > 110 && red < 190 && green > 60 && green < 130 && blue < 80) {
+      fur += 1;
+    }
+  }
+  assert.equal(pale, 0);
+  assert.equal(dark, 0);
+  assert.ok(fur > 200);
 });
 
 test("Printful drafts stay unconfirmed and are deleted, or not sent at all", async () => {
