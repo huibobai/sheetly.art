@@ -32,13 +32,20 @@ import {
   SHEET_SIZES,
   sheetSizeLabel,
   waitForNextPaint,
-  warmPrintDieCuts,
   yieldToBrowser,
   type SheetBackground,
   type SheetCount,
   type SheetSize,
 } from "@/lib/sticker-sheet";
 import { createClient } from "@/lib/supabase/client";
+import {
+  freeLeftLabel,
+  PACK_BUTTON_LABEL,
+  PACK_OFFER_BODY,
+  PACK_OFFER_TITLE,
+  packLeftLabel,
+  PAYMENTS_UNAVAILABLE,
+} from "@/lib/pack-copy";
 
 function httpsUrl(value: string | null | undefined) {
   if (!value) {
@@ -77,12 +84,13 @@ function durableSheetItems(
   return items;
 }
 
-async function loadSheetImage(url: string, signal: AbortSignal) {
+async function loadSheetImage(url: string, signal: AbortSignal, downloadToken?: string) {
   const artworkUrl = url.split("#")[0];
+  const tokenQuery = downloadToken ? `&dl=${encodeURIComponent(downloadToken)}` : "";
   const source =
     artworkUrl.startsWith("blob:") || artworkUrl.startsWith("data:")
       ? artworkUrl
-      : `/api/sheet-image?url=${encodeURIComponent(artworkUrl)}`;
+      : `/api/sheet-image?url=${encodeURIComponent(artworkUrl)}${tokenQuery}`;
 
   let response: Response;
   try {
@@ -129,44 +137,6 @@ async function loadSheetImage(url: string, signal: AbortSignal) {
   }
 }
 
-function waitForIdle(signal: AbortSignal) {
-  return new Promise<void>((resolve) => {
-    if (signal.aborted) {
-      resolve();
-      return;
-    }
-    let settled = false;
-    const finish = () => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      resolve();
-    };
-    if (typeof requestIdleCallback === "function") {
-      const id = requestIdleCallback(() => finish(), { timeout: 1200 });
-      signal.addEventListener(
-        "abort",
-        () => {
-          cancelIdleCallback(id);
-          finish();
-        },
-        { once: true },
-      );
-      return;
-    }
-    const id = window.setTimeout(finish, 200);
-    signal.addEventListener(
-      "abort",
-      () => {
-        window.clearTimeout(id);
-        finish();
-      },
-      { once: true },
-    );
-  });
-}
-
 export function StickerSheet({
   artworks,
   storedPhotoUrl,
@@ -210,6 +180,9 @@ export function StickerSheet({
   const [error, setError] = useState<string | null>(null);
   const [saveNote, setSaveNote] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
+  const [buying, setBuying] = useState(false);
+  const [paywall, setPaywall] = useState(false);
+  const [balance, setBalance] = useState<{ freeRemaining: number; packRemaining: number } | null>(null);
   const [savedSheetId, setSavedSheetId] = useState<string | null>(null);
   const lastSavedRef = useRef<string | null>(null);
 
@@ -490,27 +463,6 @@ export function StickerSheet({
         setReady(true);
         setError(null);
         setPainted({ count: previewCount, size: previewSize, padding: previewPadding });
-
-        void (async () => {
-          await waitForIdle(controller.signal);
-          if (cancelled || controller.signal.aborted) {
-            return;
-          }
-          try {
-            await warmPrintDieCuts(artwork, {
-              count: previewCount,
-              size: previewSize,
-              padding: previewPadding / 100,
-            }, {
-              signal: controller.signal,
-              afterSticker: () => waitForIdle(controller.signal),
-            });
-          } catch (error) {
-            if (!cancelled && !controller.signal.aborted && !(error instanceof Error && error.name === "AbortError")) {
-              console.error("[sheet] print preview", error);
-            }
-          }
-        })();
       } catch (error) {
         if (cancelled || controller.signal.aborted || (error instanceof Error && error.name === "AbortError")) {
           return;
@@ -534,6 +486,52 @@ export function StickerSheet({
     // Count, size, and border are debounced through `preview` so the slider can move without a rebuild per tick.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [artworkKey, preview, background, preset]);
+
+  useEffect(() => {
+    if (!imageUrl) {
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const response = await fetch("/api/download/grant");
+        if (!response.ok) {
+          return;
+        }
+        const payload = (await response.json()) as { freeRemaining?: unknown; packRemaining?: unknown };
+        if (cancelled || typeof payload.freeRemaining !== "number" || typeof payload.packRemaining !== "number") {
+          return;
+        }
+        setBalance({ freeRemaining: payload.freeRemaining, packRemaining: payload.packRemaining });
+        if (payload.freeRemaining === 0 && payload.packRemaining === 0) {
+          setPaywall(true);
+        }
+      } catch {
+        // The button still asks the server. A missed status check is not a console error.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [imageUrl]);
+
+  async function buyPack() {
+    setBuying(true);
+    setError(null);
+    try {
+      const response = await fetch("/api/pack/create", { method: "POST" });
+      const payload = (await response.json()) as { approveUrl?: unknown; error?: unknown };
+      if (typeof payload.approveUrl === "string" && payload.approveUrl) {
+        window.location.assign(payload.approveUrl);
+        return;
+      }
+      setError(typeof payload.error === "string" && payload.error.length < 200 ? payload.error : PAYMENTS_UNAVAILABLE);
+    } catch {
+      setError(PAYMENTS_UNAVAILABLE);
+    } finally {
+      setBuying(false);
+    }
+  }
 
   async function download() {
     if (!ready && !prepareDownload) {
@@ -563,10 +561,38 @@ export function StickerSheet({
         return;
       }
 
+      const response = await fetch("/api/download/grant", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ sheetId: savedSheetId }),
+      });
+      const payload = (await response.json()) as {
+        token?: unknown;
+        code?: unknown;
+        error?: unknown;
+        freeRemaining?: unknown;
+        packRemaining?: unknown;
+      };
+      if (response.status === 402 || payload.code === "paywall") {
+        setPaywall(true);
+        setBalance({ freeRemaining: 0, packRemaining: 0 });
+        return;
+      }
+      if (!response.ok || typeof payload.token !== "string" || !payload.token) {
+        setError(typeof payload.error === "string" && payload.error.length < 200 ? payload.error : "We couldn't start the download. Please try again.");
+        return;
+      }
+      if (typeof payload.freeRemaining === "number" && typeof payload.packRemaining === "number") {
+        setBalance({ freeRemaining: payload.freeRemaining, packRemaining: payload.packRemaining });
+        if (payload.freeRemaining === 0 && payload.packRemaining === 0) {
+          setPaywall(true);
+        }
+      }
+
+      // The preview cache is the small file. Print pixels are fetched with the token.
       const bitmaps: ImageBitmap[] = [];
       for (const url of urls) {
-        const cached = peekSheetBitmap(url);
-        bitmaps.push(cached ?? (await loadSheetImage(url, new AbortController().signal)));
+        bitmaps.push(await loadSheetImage(url, new AbortController().signal, payload.token));
       }
 
       const canvas = document.createElement("canvas");
@@ -588,7 +614,6 @@ export function StickerSheet({
         },
         { afterSticker: () => yieldToBrowser() },
       );
-      console.log("[sheet] download canvas", canvas.width, canvas.height);
 
       const blob = await new Promise<Blob | null>((resolve) => {
         canvas.toBlob(resolve, "image/png");
@@ -737,14 +762,34 @@ export function StickerSheet({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => void download()}
-            disabled={downloading || !ready}
-            className="btn btn-primary btn-block"
-          >
-            {downloading ? "Getting the print file ready…" : "Download my sheet"}
-          </button>
+          {paywall ? (
+            <div className="stack" role="region" aria-label="5-sheet pack" data-testid="pack-offer">
+              <p>{PACK_OFFER_TITLE}</p>
+              <p className="muted">{PACK_OFFER_BODY}</p>
+              <button
+                type="button"
+                onClick={() => void buyPack()}
+                disabled={buying}
+                className="btn btn-primary btn-block"
+              >
+                {buying ? "Opening payment…" : PACK_BUTTON_LABEL}
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void download()}
+              disabled={downloading || !ready}
+              className="btn btn-primary btn-block"
+              data-testid="download-sheet"
+            >
+              {downloading ? "Getting the print file ready…" : "Download my sheet"}
+            </button>
+          )}
+          {balance && balance.freeRemaining > 0 ? <p className="muted text-center">{freeLeftLabel(balance.freeRemaining)}</p> : null}
+          {balance && balance.freeRemaining === 0 && balance.packRemaining > 0 ? (
+            <p className="muted text-center">{packLeftLabel(balance.packRemaining)}</p>
+          ) : null}
           <p className="text-center text-sm">
             <Link
               href={reportContentHref(savedSheetId ?? preset?.id)}

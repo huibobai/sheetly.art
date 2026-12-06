@@ -19,7 +19,7 @@ import {
 } from "@/lib/sign-in-flow";
 
 const TITLES: Record<SignInPurpose, string> = {
-  download: "Sign in to download this sheet",
+  download: "Sign in to save this sheet",
   save: "Sign in to keep this sheet",
   limit: "Sign in to keep styling",
   header: "Sign in",
@@ -237,7 +237,8 @@ export function SignInPrompt({
           {title}
         </h2>
         <p id={descriptionId} className="muted">
-          {SIGN_IN_PRIVACY_NOTICE} Sign in to download or save the sheet. You won&apos;t need to upload these photos again.
+          {SIGN_IN_PRIVACY_NOTICE} You can download a sheet without an account. Sign in to save it. You won&apos;t need to
+          upload these photos again.
         </p>
 
         {flow.step === "choose" ? (

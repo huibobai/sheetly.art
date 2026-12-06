@@ -156,7 +156,13 @@ function StyleChoices({
   );
 }
 
-export function StickerCreator({ initialSheetId }: { initialSheetId: string | null }) {
+export function StickerCreator({
+  initialSheetId,
+  packNote = null,
+}: {
+  initialSheetId: string | null;
+  packNote?: string | null;
+}) {
   const { user, loading, ensureAnonymousSession } = useAuth();
   const [photos, setPhotos] = useState<SheetPhoto[]>([]);
   const rightsConfirmed = useSyncExternalStore(
@@ -745,6 +751,11 @@ export function StickerCreator({ initialSheetId }: { initialSheetId: string | nu
 
   return (
     <div className="stack-lg">
+      {packNote ? (
+        <p role="status" className="muted" data-testid="pack-note">
+          {packNote}
+        </p>
+      ) : null}
       {restoreNote ? (
         <p role="status" className="muted">
           {restoreNote}{" "}

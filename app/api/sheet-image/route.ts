@@ -1,7 +1,11 @@
+import { cookies } from "next/headers";
 import { connection } from "next/server";
 import { abuseHeaders, abuseMessage, abuseStatus } from "@/lib/abuse-quota";
 import { consumeAbuseQuota } from "@/lib/abuse-guard";
+import { DEVICE_COOKIE } from "@/lib/download-policy";
+import { downloadSigningSecret, fullResDecision, isDeviceId } from "@/lib/download-secret";
 import { classifyProxyImageUrl } from "@/lib/image-source";
+import { downscalePreview } from "@/lib/preview-image";
 import { BodyTooLargeError, readBodyWithLimit } from "@/lib/read-limited";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseUrl } from "@/lib/supabase/env";
@@ -13,14 +17,45 @@ const FETCH_TIMEOUT_MS = 15_000;
 // vercel.json also sets this route's region, which is what Vercel uses for Node.js functions.
 export const preferredRegion = "dub1";
 
-function imageResponse(bytes: Uint8Array | ArrayBuffer, contentType: string) {
+function imageResponse(bytes: Uint8Array | ArrayBuffer, contentType: string, cacheControl: string) {
   return new Response(bytes as BodyInit, {
     headers: {
       "Content-Type": contentType,
-      "Cache-Control": "private, max-age=3600",
+      "Cache-Control": cacheControl,
       "X-Content-Type-Options": "nosniff",
     },
   });
+}
+
+async function releaseImage(bytes: Uint8Array, contentType: string, fullRes: boolean) {
+  if (fullRes) {
+    return imageResponse(bytes, contentType, "private, no-store");
+  }
+  const preview = await downscalePreview(bytes);
+  if (!preview) {
+    return Response.json({ error: "We couldn't load that image just now. Please try again later." }, { status: 503 });
+  }
+  return imageResponse(preview === bytes ? bytes : preview, preview === bytes ? contentType : "image/png", "private, max-age=3600");
+}
+
+/** Print-resolution bytes require a short-lived token bound to the device cookie. */
+async function artworkAccess(request: Request): Promise<"full" | "preview" | Response> {
+  const token = new URL(request.url).searchParams.get("dl");
+  const jar = await cookies();
+  const device = jar.get(DEVICE_COOKIE)?.value;
+  const decision = fullResDecision({
+    token,
+    deviceId: isDeviceId(device) ? device : null,
+    secret: downloadSigningSecret(process.env),
+    nowMs: Date.now(),
+  });
+  if (decision === "denied") {
+    return Response.json({ error: "That download expired. Please try the button again." }, { status: 401 });
+  }
+  if (decision === "unavailable") {
+    return Response.json({ error: "Downloads aren't available right now. Please try again later." }, { status: 503 });
+  }
+  return decision;
 }
 
 function baseContentType(value: string | null | undefined) {
@@ -31,10 +66,16 @@ function baseContentType(value: string | null | undefined) {
  * Same-origin image loader for the sheet canvas (avoids CORS taint) and for private uploads.
  * Any session can call it, including an anonymous guest. Private objects are still
  * downloaded with that session, so storage policies only allow the owner's folder.
- * The print file is built in the browser and does not ask for an account.
+ * Preview responses are scaled down. A print-resolution response needs a download token.
  */
 export async function GET(request: Request) {
   await connection();
+
+  const access = await artworkAccess(request);
+  if (access instanceof Response) {
+    return access;
+  }
+  const fullRes = access === "full";
 
   const supabase = await createClient();
   const {
@@ -75,7 +116,7 @@ export async function GET(request: Request) {
     if (data.size > MAX_BYTES) {
       return Response.json({ error: "That image is too large for a sheet." }, { status: 413 });
     }
-    return imageResponse(await data.arrayBuffer(), contentType);
+    return releaseImage(new Uint8Array(await data.arrayBuffer()), contentType, fullRes);
   }
 
   // Legacy public uploads (rebuilt from our own base URL) and fal CDN results.
@@ -107,7 +148,7 @@ export async function GET(request: Request) {
     }
 
     const bytes = await readBodyWithLimit(upstream.body, MAX_BYTES, upstream.headers.get("content-length"));
-    return imageResponse(bytes, contentType);
+    return releaseImage(bytes, contentType, fullRes);
   } catch (error) {
     if (error instanceof BodyTooLargeError) {
       return Response.json({ error: "That image is too large for a sheet." }, { status: 413 });

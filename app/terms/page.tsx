@@ -25,8 +25,8 @@ export default function TermsPage() {
       <LegalSection title="What Sheetly is">
         <p>
           Sheetly turns photos you add into a sticker sheet you can download and print at home. You can keep the photo
-          as it is, or ask for an AI style. Sign-in is required to download. Printed sheets delivered to your door are
-          not offered yet. That service is coming soon.
+          as it is, or ask for an AI style. The first 3 downloads are free. After that, a 5-sheet pack is $3.99 and
+          adds 5 more downloads. Printed sheets delivered to your door are not offered yet. That service is coming soon.
         </p>
       </LegalSection>
 
@@ -94,11 +94,23 @@ export default function TermsPage() {
         </p>
       </LegalSection>
 
+      <LegalSection title="Downloads">
+        <p>
+          You can download a sheet without an account. The first 3 downloads on a browser are free. A signed-in account
+          keeps that same limit of 3, even in a new browser. After that, a 5-sheet pack costs $3.99 and adds 5
+          downloads. PayPal processes that payment. We do not store card numbers.
+        </p>
+        <p>
+          If you paid and the extra downloads do not appear, email us and we will refund that pack. A download we
+          already gave you is not refunded.
+        </p>
+      </LegalSection>
+
       <LegalSection title="Accounts">
         <p>
-          You can try the editor as a guest. Download and saved sheets need a sign-in with email or Google. You are
-          responsible for the activity on your sign-in. We may close access if these terms are broken, including if
-          someone repeatedly uploads things they do not have rights to.
+          You can try the editor as a guest. Saved sheets need a sign-in with email or Google. You are responsible for
+          the activity on your sign-in. We may close access if these terms are broken, including if someone repeatedly
+          uploads things they do not have rights to.
         </p>
       </LegalSection>
 

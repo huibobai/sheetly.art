@@ -3,6 +3,7 @@ import Link from "next/link";
 import { OpeningSoon } from "@/components/OpeningSoon";
 import { StickerCreator } from "@/components/StickerCreator";
 import { UploadLink } from "@/components/UploadLink";
+import { packNoteFromQuery } from "@/lib/pack-copy";
 import { isPrelaunch } from "@/lib/launch";
 
 export default function Home({ searchParams }: PageProps<"/">) {
@@ -74,5 +75,5 @@ async function HomeEditor({ searchParams }: { searchParams: PageProps<"/">["sear
   const params = await searchParams;
   const sheetParam = params.sheet;
   const sheetId = typeof sheetParam === "string" ? sheetParam : null;
-  return <StickerCreator initialSheetId={sheetId} />;
+  return <StickerCreator initialSheetId={sheetId} packNote={packNoteFromQuery(params.pack)} />;
 }
