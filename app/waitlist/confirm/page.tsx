@@ -27,7 +27,7 @@ export default function ConfirmPage({
   searchParams: Promise<{ e?: string | string[]; t?: string | string[] }>;
 }) {
   return (
-    <Suspense fallback={<p className="muted container">Checking that link…</p>}>
+    <Suspense fallback={<p className="muted container footer-page">Checking that link…</p>}>
       <ConfirmResult searchParams={searchParams} />
     </Suspense>
   );

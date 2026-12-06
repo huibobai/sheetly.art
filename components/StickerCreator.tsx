@@ -15,7 +15,7 @@ import { isAnonymousUser, isPermanentUser } from "@/lib/auth-user";
 import { rightsConfirmedServerSnapshot, rightsConfirmedSnapshot, subscribeRightsConfirmed, writeRightsConfirmed } from "@/lib/legal";
 import { rewriteStorageOwner } from "@/lib/guest-migrate";
 import { displaySrc } from "@/lib/image-source";
-import { markPhotoAdded, markPreviewsVisible } from "@/lib/preview-timing";
+import { markLookPainted, markLookPicked, markPhotoAdded, markPreviewsVisible } from "@/lib/preview-timing";
 import { contentTypeForBlob, uploadPrivateImage, UploadFailure } from "@/lib/private-upload";
 import { buildSheetState, clearSheetState, loadSheetState, saveSheetState, type SheetStateSettings } from "@/lib/sheet-state";
 import type { SignInPurpose } from "@/lib/sign-in-flow";
@@ -31,6 +31,7 @@ import {
   type SheetPreset,
 } from "@/lib/sheets";
 import type { SheetBackground, SheetCount, SheetSize } from "@/lib/sticker-sheet";
+import { prepareStylePreview, releaseStylePreview, renderStylePreview } from "@/lib/style-preview-client";
 import { isStickerStyle, STICKER_STYLES, STYLE_LABELS, styleLabel, type StickerStyle } from "@/lib/sticker-styles";
 import { createClient } from "@/lib/supabase/client";
 
@@ -43,13 +44,13 @@ type SheetPhoto = {
   storedUrl: string | null;
   style: StickerStyle | null;
   results: Partial<Record<StickerStyle, string>>;
+  /** Local sticker stand-ins. Not saved, and not sent to the model. */
+  previews: Partial<Record<StickerStyle, string>>;
   uploadFailed: boolean;
   /** Added while signed out: kept in this browser only, never uploaded, so AI styles are unavailable for it. */
   localOnly: boolean;
   error: string | null;
 };
-
-const LOCAL_ONLY_AI_ERROR = "This photo stayed on this device. Remove it and add it again to use AI styles.";
 
 async function requestStyledImage(
   imageUrl: string,
@@ -79,11 +80,37 @@ async function requestStyledImage(
   return { error: payload.error ?? "We couldn't style this photo. Please try again." };
 }
 
-function displayUrl(photo: SheetPhoto) {
+/** What the sheet and the thumbnail show while browsing. The download path does not use this. */
+function browseUrl(photo: SheetPhoto) {
+  if (photo.style && photo.results[photo.style]) {
+    return photo.results[photo.style] as string;
+  }
+  if (photo.style && photo.previews[photo.style]) {
+    return photo.previews[photo.style] as string;
+  }
+  return photo.previewUrl;
+}
+
+/** Durable sheet row. Canvas previews are not stored. */
+function savedDisplayUrl(photo: SheetPhoto) {
   if (photo.style && photo.results[photo.style]) {
     return photo.results[photo.style] as string;
   }
   return photo.previewUrl;
+}
+
+function lookChoices(
+  photoUrl: string | null,
+  previews?: Partial<Record<StickerStyle, string>>,
+) {
+  return [
+    ...STICKER_STYLES.map((id) => ({
+      id,
+      name: STYLE_LABELS[id],
+      image: previews?.[id] ?? `/styles/${id}.webp`,
+    })),
+    { id: "photo", name: "Original", image: photoUrl ?? "/styles/original.svg" },
+  ];
 }
 
 function StyleChoices({
@@ -91,6 +118,7 @@ function StyleChoices({
   onChange,
   label,
   photoUrl,
+  previews,
   disabled = false,
   rightsConfirmed,
   hintId,
@@ -99,14 +127,12 @@ function StyleChoices({
   onChange: (value: string) => void;
   label: string;
   photoUrl?: string | null;
+  previews?: Partial<Record<StickerStyle, string>>;
   disabled?: boolean;
   rightsConfirmed: boolean;
   hintId: string;
 }) {
-  const options: { id: string; name: string; image: string | null }[] = [
-    { id: "photo", name: "Photo", image: photoUrl ?? null },
-    ...STICKER_STYLES.map((id) => ({ id, name: STYLE_LABELS[id], image: `/styles/${id}.webp` })),
-  ];
+  const options = lookChoices(photoUrl ?? null, previews);
 
   return (
     <fieldset
@@ -186,6 +212,7 @@ export function StickerCreator({
   const adderRef = useRef<PhotoAdder | null>(null);
   const timedPhotosRef = useRef(new Set<string>());
   const markedPreviewsRef = useRef(new Set<string>());
+  const paintedLooksRef = useRef(new Set<string>());
   const photoIdsRef = useRef<string[]>([]);
   const selectedIntentRef = useRef<string | null>(null);
   const ensureRef = useRef(ensureAnonymousSession);
@@ -345,6 +372,7 @@ export function StickerCreator({
             storedUrl: photo.storedUrl,
             style,
             results,
+            previews: {},
             uploadFailed: false,
             localOnly: false,
             error: null,
@@ -446,6 +474,7 @@ export function StickerCreator({
               storedUrl: item.photoUrl,
               style,
               results: style && item.imageUrl !== item.photoUrl ? { [style]: item.imageUrl } : {},
+              previews: {},
               uploadFailed: false,
               localOnly: false,
               error: null,
@@ -470,6 +499,71 @@ export function StickerCreator({
     }
   }, [photos]);
 
+  useEffect(() => {
+    let cancelled = false;
+    for (const photo of photos) {
+      const id = photo.id;
+      const sourceUrl = photo.previewUrl;
+      const paintOne = (style: StickerStyle) => {
+        if (photo.previews[style]) {
+          return Promise.resolve();
+        }
+        return renderStylePreview(id, sourceUrl, style)
+          .then((url) => {
+            if (cancelled || !url || !mountedRef.current) {
+              return;
+            }
+            setPhotos((current) =>
+              current.map((item) => {
+                if (item.id !== id || item.previews[style]) {
+                  return item;
+                }
+                return { ...item, previews: { ...item.previews, [style]: url } };
+              }),
+            );
+          })
+          .catch(() => undefined);
+      };
+      void (async () => {
+        await prepareStylePreview(id, sourceUrl).catch(() => undefined);
+        if (cancelled) {
+          return;
+        }
+        // The look the visitor just picked is the only paint ahead of the others.
+        if (photo.style) {
+          await paintOne(photo.style);
+        }
+        for (const style of STICKER_STYLES) {
+          if (cancelled || style === photo.style) {
+            continue;
+          }
+          await paintOne(style);
+        }
+      })();
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [photos]);
+
+  useEffect(() => {
+    for (const photo of photos) {
+      if (!photo.style || !photo.previews[photo.style]) {
+        continue;
+      }
+      const key = `${photo.id}:${photo.style}`;
+      if (paintedLooksRef.current.has(key)) {
+        continue;
+      }
+      paintedLooksRef.current.add(key);
+      const id = photo.id;
+      const style = photo.style;
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => markLookPainted(id, style));
+      });
+    }
+  }, [photos]);
+
   async function prepareSession() {
     try {
       const result = await ensureAnonymousSession();
@@ -487,6 +581,9 @@ export function StickerCreator({
         return current;
       }
       const style = isStickerStyle(demoLookRef.current) ? demoLookRef.current : null;
+      if (style) {
+        markLookPicked(photo.id, style);
+      }
       return [
         ...current,
         {
@@ -495,6 +592,7 @@ export function StickerCreator({
           storedUrl: null,
           style,
           results: {},
+          previews: {},
           uploadFailed: false,
           localOnly: false,
           error: null,
@@ -580,6 +678,7 @@ export function StickerCreator({
 
   function removePhoto(id: string) {
     setPhotoNote(null);
+    releaseStylePreview(id);
     setPhotos((current) => {
       const photo = current.find((item) => item.id === id);
       if (photo?.previewUrl.startsWith("blob:")) {
@@ -590,9 +689,6 @@ export function StickerCreator({
   }
 
   function withStyle(photo: SheetPhoto, style: StickerStyle | null): SheetPhoto {
-    if (style && photo.localOnly) {
-      return { ...photo, error: LOCAL_ONLY_AI_ERROR };
-    }
     return {
       ...photo,
       style,
@@ -608,6 +704,9 @@ export function StickerCreator({
     if (style && !rightsConfirmed) {
       return;
     }
+    if (style) {
+      markLookPicked(id, style);
+    }
     setPhotos((current) => current.map((photo) => (photo.id === id ? withStyle(photo, style) : photo)));
   }
 
@@ -618,6 +717,11 @@ export function StickerCreator({
     const style = isStickerStyle(value) ? value : null;
     if (style && !rightsConfirmed) {
       return;
+    }
+    if (style) {
+      for (const photo of photos) {
+        markLookPicked(photo.id, style);
+      }
     }
     setPhotos((current) => current.map((photo) => withStyle(photo, style)));
   }
@@ -744,10 +848,7 @@ export function StickerCreator({
   const firstStyled = first?.style ? first.results[first.style] : null;
   const stylingCount = finishing ? photos.filter((photo) => photo.style && !photo.results[photo.style]).length : 0;
 
-  const demoOptions = [
-    { id: "photo", name: "Photo", image: null as string | null },
-    ...STICKER_STYLES.map((id) => ({ id, name: STYLE_LABELS[id], image: `/styles/${id}.webp` })),
-  ];
+  const demoOptions = lookChoices(null);
 
   return (
     <div className="stack-lg">
@@ -768,13 +869,13 @@ export function StickerCreator({
       ) : null}
 
       <div className="bench-grid">
-        {photos.length > 0 ? (
-          <div className="rights-slot">
-            <RightsConfirm checked={rightsConfirmed} hintId={rightsHintId} onChange={onRightsConfirmed} />
-            <p className="muted">Please don&apos;t upload characters, logos or celebrities.</p>
-          </div>
-        ) : null}
         <div id="upload" tabIndex={-1} className="sheet-stack">
+          {photos.length > 0 ? (
+            <div className="rights-slot">
+              <RightsConfirm checked={rightsConfirmed} hintId={rightsHintId} onChange={onRightsConfirmed} />
+              <p className="muted">Please don&apos;t upload characters, logos or celebrities.</p>
+            </div>
+          ) : null}
           {photos.length === 0 ? (
             <PhotoUpload
               showHeading={false}
@@ -810,9 +911,7 @@ export function StickerCreator({
                 adderRef.current?.addFiles(files);
               }}
             >
-              <h2>
-                <span>1</span> Your photos
-              </h2>
+              <h2>Your photos</h2>
               <p className="muted">One photo or a bunch. Tap one, then pick its look.</p>
               <ul className="live-photos">
                 {photos.map((photo, index) => {
@@ -831,15 +930,21 @@ export function StickerCreator({
                       >
                         <span className="thumb-frame">
                           {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img src={displaySrc(photo.previewUrl)} alt="" />
-                          {photo.style ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img className="thumb-sample" src={`/styles/${photo.style}.webp`} alt="" />
-                          ) : null}
+                          <img
+                            src={displaySrc(browseUrl(photo))}
+                            alt=""
+                            data-look-preview={
+                              photo.style && !photo.results[photo.style] && photo.previews[photo.style]
+                                ? photo.style
+                                : undefined
+                            }
+                          />
                         </span>
-                        <span className="thumb-label">{styleLabel(photo.style) ?? "Photo"}</span>
+                        <span className="thumb-label">{styleLabel(photo.style) ?? "Original"}</span>
                         {styling ? <span className="thumb-label muted">Styling…</span> : null}
-                        {photo.error && !styling ? <span className="thumb-label alert">Needs a look</span> : null}
+                        {photo.error && !styling && !photo.style ? (
+                          <span className="thumb-label alert">Needs a look</span>
+                        ) : null}
                       </button>
                       <button
                         type="button"
@@ -895,13 +1000,7 @@ export function StickerCreator({
                 </p>
               ) : null}
               {selected?.style ? (
-                <p className="look-note">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={`/styles/${selected.style}.webp`} alt="" />
-                  <span>
-                    {styleLabel(selected.style)}. Your photo stays as-is here. This look is applied when you download.
-                  </span>
-                </p>
+                <p className="look-note muted">Quick preview, your download is freshly drawn.</p>
               ) : null}
               {photos.length > 1 ? (
                 <button
@@ -915,15 +1014,6 @@ export function StickerCreator({
               ) : null}
             </div>
           )}
-          {photos.length === 0 ? (
-            <div className="sheet-caption">
-              <h2>
-                <span>1</span> Your photos
-              </h2>
-              <p>One photo or a bunch. Tap one, then pick its look.</p>
-              <p>Drop a photo on the sheet. JPG, PNG, or WEBP.</p>
-            </div>
-          ) : null}
         </div>
 
         {photos.length === 0 ? (
@@ -958,6 +1048,7 @@ export function StickerCreator({
               label={`Style for photo ${selectedIndex + 1}`}
               value={selected.style ?? "photo"}
               photoUrl={displaySrc(selected.previewUrl)}
+              previews={selected.previews}
               disabled={finishing}
               rightsConfirmed={rightsConfirmed}
               hintId={rightsHintId}
@@ -970,7 +1061,7 @@ export function StickerCreator({
       {photos.length > 0 ? (
         <StickerSheet
           key={preset?.id ?? "draft"}
-          artworks={photos.map(displayUrl)}
+          artworks={photos.map(browseUrl)}
           storedPhotoUrl={first?.storedUrl ?? null}
           generatedUrl={firstStyled ?? null}
           generatedStyle={firstStyled && first?.style ? first.style : null}
@@ -983,7 +1074,7 @@ export function StickerCreator({
           sheetPhotos={photos.map((photo) => ({
             storedUrl: photo.storedUrl,
             style: photo.style,
-            displayUrl: displayUrl(photo),
+            displayUrl: savedDisplayUrl(photo),
           }))}
         />
       ) : null}
