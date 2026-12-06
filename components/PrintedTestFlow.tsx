@@ -82,8 +82,6 @@ export function PrintedTestFlow() {
         The free looks stay on the <Link href="/#upload">home page</Link>. They do not call the model.
       </p>
       <ul>
-        <li>Kawaii, Pixel Art, Anime, and Clay are labelled placeholders on that free preview.</li>
-        <li>Watercolor and Outline are placeholders for some photos.</li>
         <li>Picking a look here does not call the model.</li>
         <li>After a confirmed sandbox payment you can approve the proof, or use one free redo, then approve.</li>
         <li>A person reviews the sheet. It is not sent to print on its own.</li>

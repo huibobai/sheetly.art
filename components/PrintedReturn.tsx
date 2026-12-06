@@ -133,6 +133,17 @@ export function PrintedReturn() {
     }
   }
 
+  function reportDisplay(ok: boolean) {
+    if (!orderId) {
+      return;
+    }
+    void fetch("/api/printed-test/proof-trace", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ orderId, ok }),
+    }).catch(() => undefined);
+  }
+
   const showProof = stage === "proof" || stage === "review";
   const localPhoto =
     showProof && !proofUrl && orderId && typeof window !== "undefined"
@@ -150,7 +161,19 @@ export function PrintedReturn() {
               className="printed-proof"
               src={proofUrl ?? localPhoto ?? ""}
               alt="Styled proof"
-              onError={() => setPictureMissing(true)}
+              onLoad={(event) => {
+                const image = event.currentTarget;
+                if (image.naturalWidth < 2 || image.naturalHeight < 2) {
+                  setPictureMissing(true);
+                  reportDisplay(false);
+                  return;
+                }
+                reportDisplay(true);
+              }}
+              onError={() => {
+                setPictureMissing(true);
+                reportDisplay(false);
+              }}
             />
           ) : (
             <p>{pictureMissing ? "The proof was made, but the picture was not kept." : note}</p>

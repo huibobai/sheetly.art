@@ -15,7 +15,7 @@ import { isAnonymousUser, isPermanentUser } from "@/lib/auth-user";
 import { rightsConfirmedServerSnapshot, rightsConfirmedSnapshot, subscribeRightsConfirmed, writeRightsConfirmed } from "@/lib/legal";
 import { rewriteStorageOwner } from "@/lib/guest-migrate";
 import { displaySrc } from "@/lib/image-source";
-import { markLookPainted, markLookPicked, markPhotoAdded, markPreviewsVisible } from "@/lib/preview-timing";
+import { markLookPicked, markPhotoAdded } from "@/lib/preview-timing";
 import { contentTypeForBlob, uploadPrivateImage, UploadFailure } from "@/lib/private-upload";
 import { buildSheetState, clearSheetState, loadSheetState, saveSheetState, type SheetStateSettings } from "@/lib/sheet-state";
 import type { SignInPurpose } from "@/lib/sign-in-flow";
@@ -31,7 +31,6 @@ import {
   type SheetPreset,
 } from "@/lib/sheets";
 import type { SheetBackground, SheetCount, SheetSize } from "@/lib/sticker-sheet";
-import { prepareStylePreview, releaseStylePreview, renderStylePreview } from "@/lib/style-preview-client";
 import { isStickerStyle, STICKER_STYLES, STYLE_LABELS, styleLabel, type StickerStyle } from "@/lib/sticker-styles";
 import { createClient } from "@/lib/supabase/client";
 
@@ -80,13 +79,10 @@ async function requestStyledImage(
   return { error: payload.error ?? "We couldn't style this photo. Please try again." };
 }
 
-/** What the sheet and the thumbnail show while browsing. The download path does not use this. */
+/** The sheet shows the photo as added. A saved AI result is the download, not a free filter. */
 function browseUrl(photo: SheetPhoto) {
   if (photo.style && photo.results[photo.style]) {
     return photo.results[photo.style] as string;
-  }
-  if (photo.style && photo.previews[photo.style]) {
-    return photo.previews[photo.style] as string;
   }
   return photo.previewUrl;
 }
@@ -99,15 +95,12 @@ function savedDisplayUrl(photo: SheetPhoto) {
   return photo.previewUrl;
 }
 
-function lookChoices(
-  photoUrl: string | null,
-  previews?: Partial<Record<StickerStyle, string>>,
-) {
+function lookChoices(photoUrl: string | null) {
   return [
     ...STICKER_STYLES.map((id) => ({
       id,
       name: STYLE_LABELS[id],
-      image: previews?.[id] ?? `/styles/${id}.webp`,
+      image: `/styles/${id}.webp`,
     })),
     { id: "photo", name: "Original", image: photoUrl ?? "/styles/original.svg" },
   ];
@@ -118,7 +111,6 @@ function StyleChoices({
   onChange,
   label,
   photoUrl,
-  previews,
   disabled = false,
   rightsConfirmed,
   hintId,
@@ -127,12 +119,11 @@ function StyleChoices({
   onChange: (value: string) => void;
   label: string;
   photoUrl?: string | null;
-  previews?: Partial<Record<StickerStyle, string>>;
   disabled?: boolean;
   rightsConfirmed: boolean;
   hintId: string;
 }) {
-  const options = lookChoices(photoUrl ?? null, previews);
+  const options = lookChoices(photoUrl ?? null);
 
   return (
     <fieldset
@@ -211,8 +202,6 @@ export function StickerCreator({
   const mountedRef = useRef(true);
   const adderRef = useRef<PhotoAdder | null>(null);
   const timedPhotosRef = useRef(new Set<string>());
-  const markedPreviewsRef = useRef(new Set<string>());
-  const paintedLooksRef = useRef(new Set<string>());
   const photoIdsRef = useRef<string[]>([]);
   const selectedIntentRef = useRef<string | null>(null);
   const ensureRef = useRef(ensureAnonymousSession);
@@ -488,82 +477,6 @@ export function StickerCreator({
     };
   }, [initialSheetId, loading, permanent]);
 
-  useEffect(() => {
-    for (const photo of photos) {
-      if (!timedPhotosRef.current.has(photo.id) || markedPreviewsRef.current.has(photo.id)) {
-        continue;
-      }
-      markedPreviewsRef.current.add(photo.id);
-      const id = photo.id;
-      requestAnimationFrame(() => markPreviewsVisible(id));
-    }
-  }, [photos]);
-
-  useEffect(() => {
-    let cancelled = false;
-    for (const photo of photos) {
-      const id = photo.id;
-      const sourceUrl = photo.previewUrl;
-      const paintOne = (style: StickerStyle) => {
-        if (photo.previews[style]) {
-          return Promise.resolve();
-        }
-        return renderStylePreview(id, sourceUrl, style)
-          .then((url) => {
-            if (cancelled || !url || !mountedRef.current) {
-              return;
-            }
-            setPhotos((current) =>
-              current.map((item) => {
-                if (item.id !== id || item.previews[style]) {
-                  return item;
-                }
-                return { ...item, previews: { ...item.previews, [style]: url } };
-              }),
-            );
-          })
-          .catch(() => undefined);
-      };
-      void (async () => {
-        await prepareStylePreview(id, sourceUrl).catch(() => undefined);
-        if (cancelled) {
-          return;
-        }
-        // The look the visitor just picked is the only paint ahead of the others.
-        if (photo.style) {
-          await paintOne(photo.style);
-        }
-        for (const style of STICKER_STYLES) {
-          if (cancelled || style === photo.style) {
-            continue;
-          }
-          await paintOne(style);
-        }
-      })();
-    }
-    return () => {
-      cancelled = true;
-    };
-  }, [photos]);
-
-  useEffect(() => {
-    for (const photo of photos) {
-      if (!photo.style || !photo.previews[photo.style]) {
-        continue;
-      }
-      const key = `${photo.id}:${photo.style}`;
-      if (paintedLooksRef.current.has(key)) {
-        continue;
-      }
-      paintedLooksRef.current.add(key);
-      const id = photo.id;
-      const style = photo.style;
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => markLookPainted(id, style));
-      });
-    }
-  }, [photos]);
-
   async function prepareSession() {
     try {
       const result = await ensureAnonymousSession();
@@ -678,7 +591,6 @@ export function StickerCreator({
 
   function removePhoto(id: string) {
     setPhotoNote(null);
-    releaseStylePreview(id);
     setPhotos((current) => {
       const photo = current.find((item) => item.id === id);
       if (photo?.previewUrl.startsWith("blob:")) {
@@ -890,7 +802,7 @@ export function StickerCreator({
               onPhotoFailed={failPhoto}
               onLimit={() => setPhotoNote(PHOTO_LIMIT_MESSAGE)}
             >
-              <DemoSheet look={demoLook} />
+              <DemoSheet />
             </PhotoUpload>
           ) : (
             <div
@@ -933,11 +845,6 @@ export function StickerCreator({
                           <img
                             src={displaySrc(browseUrl(photo))}
                             alt=""
-                            data-look-preview={
-                              photo.style && !photo.results[photo.style] && photo.previews[photo.style]
-                                ? photo.style
-                                : undefined
-                            }
                           />
                         </span>
                         <span className="thumb-label">{styleLabel(photo.style) ?? "Original"}</span>
@@ -999,9 +906,6 @@ export function StickerCreator({
                   {PHOTO_LIMIT_MESSAGE}
                 </p>
               ) : null}
-              {selected?.style ? (
-                <p className="look-note muted">Quick preview, your download is freshly drawn.</p>
-              ) : null}
               {photos.length > 1 ? (
                 <button
                   type="button"
@@ -1048,7 +952,6 @@ export function StickerCreator({
               label={`Style for photo ${selectedIndex + 1}`}
               value={selected.style ?? "photo"}
               photoUrl={displaySrc(selected.previewUrl)}
-              previews={selected.previews}
               disabled={finishing}
               rightsConfirmed={rightsConfirmed}
               hintId={rightsHintId}

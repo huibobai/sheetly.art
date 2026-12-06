@@ -1445,8 +1445,10 @@ button.btn.btn-wrap {
 }
 
 .printed-proof {
+  display: block;
   width: min(100%, 20rem);
   height: auto;
+  min-height: 8rem;
   margin-inline: auto;
   background-color: #ddd8d0;
   background-image:

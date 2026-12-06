@@ -38,6 +38,7 @@ export async function POST(request: Request) {
     address: current.address,
     fileUrl: "https://example.invalid/printed-test.png",
   });
-  const draft = await createDraftAndDelete({ token: process.env.PRINTFUL_API_TOKEN, payload });
+  // The live token is used only by the preview test route, so this step cannot open a second draft.
+  const draft = await createDraftAndDelete({ token: "", payload });
   return json({ ok: true, spec, draft, submitted: false }, 200);
 }

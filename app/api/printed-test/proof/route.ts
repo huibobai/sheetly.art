@@ -78,12 +78,14 @@ export async function POST(request: Request) {
     }
     writeAiCalls(proof.calls);
     const bytes = await readFalImage(proof.url);
+    console.info("printed-test proof download", { orderId, ok: Boolean(bytes), bytes: bytes?.length ?? 0 });
     if (!bytes) {
-      console.info("printed-test proof had no readable picture", { orderId });
-      return json({ error: "The proof was made, but the picture could not be kept." }, 502);
+      return json({ error: "The proof was made, but the picture was not kept. The download failed.", step: "download" }, 502);
     }
     const stored = await putProofJpeg(env, orderId, bytes);
-    console.info("printed-test proof kept", { orderId, bytes: bytes.length, stored });
+    if (!stored.ok) {
+      return json({ error: "The proof was made, but the picture was not kept. The bucket write failed.", step: "bucket" }, 502);
+    }
     proofUrl = proofImageHref(orderId);
   }
 

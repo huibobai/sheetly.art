@@ -8,8 +8,8 @@ import { allowPrintedRecipient, printedMessage, sendPrintedMessage } from "../li
 import { approveForReview, createPrintedOrder, markPaid, maySubmitForFulfilment, proofStep } from "../lib/printed-test/order.ts";
 import { assessPrintedPayPalOrder, printedCheckoutBody, printedPaypalCredentials } from "../lib/printed-test/paypal.ts";
 import { buildPrintSheet, buildStickerPng, printLayout, readPrintSpec } from "../lib/printed-test/print-file.ts";
-import { proofImageHref, readFalImage } from "../lib/printed-test/proof-file.ts";
-import { createDraftAndDelete, printfulDraftPayload } from "../lib/printed-test/printful.ts";
+import { proofImageHref, publicTestImageAllowed, putProofJpeg, readFalImage, PUBLIC_TEST_IMAGE_URL } from "../lib/printed-test/proof-file.ts";
+import { createDraftAndDelete, createUnconfirmedDraft, printfulDraftPayload } from "../lib/printed-test/printful.ts";
 import { reserveProofCall } from "../lib/printed-test/proof.ts";
 import { openOrders, sealOrders } from "../lib/printed-test/seal.ts";
 import { PAYPAL_LIVE_API, PAYPAL_SANDBOX_API } from "../lib/paypal.ts";
@@ -312,6 +312,31 @@ test("a proof picture is copied from the fal host and shown from this site", asy
   assert.match(source, /readFalImage\(proof\.url\)/);
   assert.match(source, /proofImageHref\(orderId\)/);
   assert.equal(source.includes("proofUrl = proof.url"), false);
+  assert.match(source, /step: "bucket"/);
+  assert.match(source, /step: "download"/);
+  const sample = readFileSync(new URL("../app/api/printed-test/proof-sample/route.ts", import.meta.url), "utf8");
+  assert.equal(sample.includes("@fal-ai"), false);
+  assert.equal(sample.includes("fal.media"), false);
+  assert.equal(sample.includes("runStyledProof"), false);
+  const imageRoute = readFileSync(new URL("../app/api/printed-test/proof-image/route.ts", import.meta.url), "utf8");
+  assert.match(imageRoute, /printed-test proof route/);
+  const trace = readFileSync(new URL("../app/api/printed-test/proof-trace/route.ts", import.meta.url), "utf8");
+  assert.match(trace, /printed-test proof display/);
+});
+
+test("a public test picture is allowed only behind the preview flag", async () => {
+  assert.equal(publicTestImageAllowed({ SHEETLY_PRINTED_TEST: "1", VERCEL_ENV: "preview" }, PUBLIC_TEST_IMAGE_URL), true);
+  assert.equal(publicTestImageAllowed({ SHEETLY_PRINTED_TEST: "1", VERCEL_ENV: "production" }, PUBLIC_TEST_IMAGE_URL), false);
+  assert.equal(publicTestImageAllowed({ SHEETLY_PRINTED_TEST: "1" }, "https://v3.fal.media/files/proof.jpg"), false);
+  assert.equal(publicTestImageAllowed({}, PUBLIC_TEST_IMAGE_URL), false);
+  const blocked = await putProofJpeg(
+    { NEXT_PUBLIC_SUPABASE_URL: "https://rufxzlbcewgzjwwpdsfw.supabase.co" },
+    "11111111-1111-1111-1111-111111111111",
+    Buffer.alloc(64),
+  );
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.supabase, "blocked");
+  assert.equal(blocked.blob, "unset");
 });
 
 test("Printful drafts stay unconfirmed and are deleted, or not sent at all", async () => {
@@ -345,6 +370,37 @@ test("Printful drafts stay unconfirmed and are deleted, or not sent at all", asy
   assert.equal(JSON.parse(calls[0].body).confirm, false);
   const source = readFileSync(new URL("../lib/printed-test/printful.ts", import.meta.url), "utf8");
   assert.equal(source.includes("/confirm"), false);
+  const printRoute = readFileSync(new URL("../app/api/printed-test/print/route.ts", import.meta.url), "utf8");
+  assert.equal(printRoute.includes("PRINTFUL_API_TOKEN"), false);
+  const draftRoute = readFileSync(new URL("../app/api/printed-test/printful-draft/route.ts", import.meta.url), "utf8");
+  assert.equal(draftRoute.includes("/confirm"), false);
+  assert.equal(draftRoute.includes("@fal-ai"), false);
+  assert.equal(draftRoute.includes("fal.media"), false);
+  assert.equal(draftRoute.includes("runStyledProof"), false);
+  const draftCalls = [];
+  const seen = await createUnconfirmedDraft({
+    token: "token-value-not-logged",
+    payload,
+    fetchImpl: async (url, init) => {
+      const headers = init && init.headers ? init.headers : {};
+      draftCalls.push({
+        url: String(url),
+        method: init && init.method,
+        body: init && init.body,
+        authorization: headers.authorization || "",
+      });
+      return new Response(JSON.stringify({ result: { id: 77, status: "draft", costs: { currency: "USD", total: "19.99" } } }), { status: 200 });
+    },
+  });
+  assert.equal(seen.id, 77);
+  assert.equal(seen.status, "draft");
+  assert.equal(seen.costs && seen.costs.total, "19.99");
+  assert.equal(draftCalls.length, 1);
+  assert.equal(draftCalls[0].url, "https://api.printful.com/orders");
+  assert.equal(draftCalls[0].method, "POST");
+  assert.equal(JSON.parse(draftCalls[0].body).confirm, false);
+  assert.equal(JSON.parse(draftCalls[0].body).items[0].variant_id, 12917);
+  assert.equal(String(draftCalls[0].authorization).includes("token-value-not-logged"), true);
   const flow = readFileSync(new URL("../components/PrintedTestFlow.tsx", import.meta.url), "utf8");
   assert.equal(flow.includes("/api/generate"), false);
   assert.equal(flow.includes("fal-ai"), false);

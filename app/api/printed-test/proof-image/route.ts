@@ -21,13 +21,17 @@ export async function GET(request: Request) {
   let bytes = await readProofJpeg(env, orderId);
   if (!bytes && order.proofUrl) {
     bytes = await readFalImage(order.proofUrl);
+    console.info("printed-test proof download", { orderId, ok: Boolean(bytes), bytes: bytes?.length ?? 0 });
     if (bytes) {
-      const stored = await putProofJpeg(env, orderId, bytes);
-      console.info("printed-test proof copied", { orderId, bytes: bytes.length, stored });
+      await putProofJpeg(env, orderId, bytes);
     }
   }
+  console.info("printed-test proof route", { orderId, ok: Boolean(bytes), bytes: bytes?.length ?? 0, status: bytes ? 200 : 404 });
   if (!bytes) {
-    return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
+    return new Response("The proof was made, but the picture was not kept.", {
+      status: 404,
+      headers: { "cache-control": "no-store", "content-type": "text/plain; charset=utf-8" },
+    });
   }
   return new Response(new Uint8Array(bytes), {
     headers: {

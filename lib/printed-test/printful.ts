@@ -124,3 +124,120 @@ export async function createDraftAndDelete(input: {
   }
   return { mode: "deleted", created: 1, deleted: 1 };
 }
+
+export type DraftView = {
+  httpStatus: number;
+  id: number | null;
+  status: string;
+  costs: Record<string, string> | null;
+};
+
+const COST_KEYS = ["currency", "subtotal", "discount", "shipping", "tax", "vat", "total"] as const;
+
+function draftView(httpStatus: number, body: unknown): DraftView {
+  const result =
+    body && typeof body === "object" ? (body as { result?: { id?: unknown; status?: unknown; costs?: unknown } }).result : undefined;
+  const costsIn = result?.costs && typeof result.costs === "object" ? (result.costs as Record<string, unknown>) : null;
+  const costs: Record<string, string> = {};
+  if (costsIn) {
+    for (const key of COST_KEYS) {
+      const value = costsIn[key];
+      if (typeof value === "string" || typeof value === "number") {
+        costs[key] = String(value);
+      }
+    }
+  }
+  return {
+    httpStatus,
+    id: typeof result?.id === "number" ? result.id : null,
+    status: typeof result?.status === "string" ? result.status : "",
+    costs: costsIn ? costs : null,
+  };
+}
+
+function logDraft(step: "create" | "read" | "delete", view: DraftView) {
+  console.info("printed-test printful", { step, httpStatus: view.httpStatus, id: view.id, status: view.status, costs: view.costs });
+}
+
+/** Create one draft. The payload type fixes confirm to false, and this never charges or submits. */
+export async function createUnconfirmedDraft(input: {
+  token: string | undefined;
+  payload: DraftPayload;
+  fetchImpl?: typeof fetch;
+}): Promise<DraftView> {
+  if (!draftIsUnconfirmed(input.payload)) {
+    return { httpStatus: 0, id: null, status: "", costs: null };
+  }
+  const token = input.token?.trim() ?? "";
+  if (!token) {
+    return { httpStatus: 0, id: null, status: "", costs: null };
+  }
+  const fetchImpl = input.fetchImpl ?? fetch;
+  const response = await fetchImpl("https://api.printful.com/orders", {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${token}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify(input.payload),
+  });
+  let body: unknown = null;
+  try {
+    body = await response.json();
+  } catch {
+    body = null;
+  }
+  const view = draftView(response.status, body);
+  logDraft("create", view);
+  return view;
+}
+
+export async function readDraft(input: {
+  token: string | undefined;
+  id: number;
+  fetchImpl?: typeof fetch;
+}): Promise<DraftView> {
+  const token = input.token?.trim() ?? "";
+  if (!token || !Number.isInteger(input.id)) {
+    return { httpStatus: 0, id: null, status: "", costs: null };
+  }
+  const fetchImpl = input.fetchImpl ?? fetch;
+  const response = await fetchImpl(`https://api.printful.com/orders/${input.id}`, {
+    method: "GET",
+    headers: { authorization: `Bearer ${token}` },
+  });
+  let body: unknown = null;
+  try {
+    body = await response.json();
+  } catch {
+    body = null;
+  }
+  const view = draftView(response.status, body);
+  logDraft("read", view);
+  return view;
+}
+
+export async function deleteDraft(input: {
+  token: string | undefined;
+  id: number;
+  fetchImpl?: typeof fetch;
+}): Promise<DraftView> {
+  const token = input.token?.trim() ?? "";
+  if (!token || !Number.isInteger(input.id)) {
+    return { httpStatus: 0, id: null, status: "", costs: null };
+  }
+  const fetchImpl = input.fetchImpl ?? fetch;
+  const response = await fetchImpl(`https://api.printful.com/orders/${input.id}`, {
+    method: "DELETE",
+    headers: { authorization: `Bearer ${token}` },
+  });
+  let body: unknown = null;
+  try {
+    body = await response.json();
+  } catch {
+    body = null;
+  }
+  const view = draftView(response.status, body);
+  logDraft("delete", view);
+  return view;
+}
