@@ -350,11 +350,86 @@ function removedIsClothing(pixels: Uint8ClampedArray, mask: Uint8Array) {
   return saturation / count > 0.4;
 }
 
+
+function dropPaleAttachment(pixels: Uint8ClampedArray, mask: Uint8Array) {
+  const out = mask.slice();
+  for (let index = 0; index < mask.length; index += 1) {
+    if (!out[index]) {
+      continue;
+    }
+    const offset = index * 4;
+    const red = pixels[offset] ?? 0;
+    const green = pixels[offset + 1] ?? 0;
+    const blue = pixels[offset + 2] ?? 0;
+    const max = Math.max(red, green, blue);
+    const min = Math.min(red, green, blue);
+    const saturation = max === 0 ? 0 : (max - min) / max;
+    const light = (red + green + blue) / (3 * 255);
+    const greyCard = saturation < 0.3 && light > 0.48 && red < green + 28;
+    if (greyCard) {
+      out[index] = 0;
+    }
+  }
+  return out;
+}
+
+function mostlyRedFruit(pixels: Uint8ClampedArray, mask: Uint8Array) {
+  let count = 0;
+  let red = 0;
+  for (let index = 0; index < mask.length; index += 1) {
+    if (!mask[index]) {
+      continue;
+    }
+    count += 1;
+    const offset = index * 4;
+    const r = pixels[offset] ?? 0;
+    const g = pixels[offset + 1] ?? 0;
+    const b = pixels[offset + 2] ?? 0;
+    const [L, a, bLab] = rgbToOklab(r, g, b);
+    const chroma = Math.hypot(a, bLab);
+    const hue = (Math.atan2(bLab, a) * 180) / Math.PI;
+    if (L > 0.22 && chroma > 0.075 && hue > 8 && hue < 46) {
+      red += 1;
+    }
+  }
+  return count > 80 && red / count > 0.42;
+}
+
+function smoothSilhouette(mask: Uint8Array, width: number, height: number, radius: number) {
+  const core = largestComponent(mask, width, height);
+  const closed = erodeBy(dilate(core, width, height, radius), width, height, radius);
+  const src = new Uint8ClampedArray(width * height * 4);
+  for (let index = 0; index < closed.length; index += 1) {
+    const value = closed[index] ? 255 : 0;
+    const offset = index * 4;
+    src[offset] = value;
+    src[offset + 1] = value;
+    src[offset + 2] = value;
+    src[offset + 3] = 255;
+  }
+  const blurred = boxBlur(src, width, height, 2);
+  const rounded = new Uint8Array(closed.length);
+  for (let index = 0; index < rounded.length; index += 1) {
+    rounded[index] = (blurred[index * 4] ?? 0) >= 128 ? 1 : 0;
+  }
+  const kept = largestComponent(rounded, width, height);
+  return kept.some((value) => value) ? kept : closed;
+}
+
 /** Subject mask from the original photo, or a rounded-rect die-cut when the frame is the subject. */
 export function previewMask(pixels: Uint8ClampedArray, width: number, height: number) {
   const raw = subjectMask(pixels, width, height);
-  if (removedIsClothing(pixels, raw) || !maskIsSubject(raw, width, height)) {
+  if (removedIsClothing(pixels, raw)) {
     return roundedRectMask(width, height);
+  }
+  if (!maskIsSubject(raw, width, height)) {
+    return roundedRectMask(width, height);
+  }
+  if (mostlyRedFruit(pixels, raw)) {
+    const fruit = smoothSilhouette(dropPaleAttachment(pixels, raw), width, height, 12);
+    if (maskIsSubject(fruit, width, height)) {
+      return fruit;
+    }
   }
   const cut = trimFrameEdge(
     trimNarrowTips(
@@ -1332,6 +1407,56 @@ function posterFill(
   return majorityFilter(cleaned, width, height, cleanup, mask);
 }
 
+/** A close portrait: a lot of warm shadow plus a yellow wrap. A cat and an apple are not. */
+function faceLike(src: Uint8ClampedArray, mask: Uint8Array) {
+  let count = 0;
+  let dark = 0;
+  let yellow = 0;
+  for (let index = 0; index < mask.length; index += 2) {
+    if (!mask[index]) {
+      continue;
+    }
+    const at = index * 4;
+    const [L, a, bLab] = rgbToOklab(src[at] ?? 0, src[at + 1] ?? 0, src[at + 2] ?? 0);
+    const chroma = Math.hypot(a, bLab);
+    const hue = (Math.atan2(bLab, a) * 180) / Math.PI;
+    count += 1;
+    if (L < 0.45 && a > -0.01) {
+      dark += 1;
+    }
+    if (L > 0.62 && chroma > 0.08 && hue > 68 && hue < 108) {
+      yellow += 1;
+    }
+  }
+  return count > 40 && dark / count > 0.32 && yellow / count > 0.035;
+}
+
+/** Raise crushed warm shadow into a brown midtone. Eyes stay dark. A red fruit stays red. */
+function liftWarmShadow(r: number, g: number, b: number, flat: boolean): [number, number, number] {
+  let [L, a, bLab] = rgbToOklab(r, g, b);
+  const chroma = Math.hypot(a, bLab);
+  if (L < 0.12) {
+    return [r, g, b];
+  }
+  const hue = (Math.atan2(bLab, a) * 180) / Math.PI;
+  if (chroma > 0.09 && hue > 8 && hue < 42) {
+    return [r, g, b];
+  }
+  if (chroma > 0.1 && hue > 42 && hue < 72) {
+    return [r, g, b];
+  }
+  if (hue > 72 && hue < 112 && L > 0.58) {
+    return [r, g, b];
+  }
+  if (hue > 8 && hue < 112) {
+    a = Math.max(a, 0.034);
+    bLab = Math.max(bLab, 0.05);
+    const lifted = flat ? 0.64 : Math.min(0.7, Math.max(L, 0.5));
+    return oklabToRgb(lifted, a, bLab);
+  }
+  return [r, g, b];
+}
+
 function paintCartoon(
   src: Uint8ClampedArray,
   dst: Uint8ClampedArray,
@@ -1341,17 +1466,24 @@ function paintCartoon(
   contour: Float32Array,
 ) {
   const shortSide = Math.min(width, height);
-  const smooth = bilateral(src, width, height, 3, 1.8, 26);
+  const portrait = faceLike(src, mask);
+  const smooth = bilateral(src, width, height, portrait ? 4 : 3, portrait ? 2.2 : 1.8, portrait ? 34 : 26);
   const painted = new Uint8ClampedArray(src.length);
   for (let pixel = 0; pixel < mask.length; pixel += 1) {
     const index = pixel * 4;
-    const [r, g, b] = posterKeepHue(smooth[index] ?? 0, smooth[index + 1] ?? 0, smooth[index + 2] ?? 0, 5);
+    let r = smooth[index] ?? 0;
+    let g = smooth[index + 1] ?? 0;
+    let b = smooth[index + 2] ?? 0;
+    if (portrait) {
+      [r, g, b] = liftWarmShadow(r, g, b, true);
+    }
+    [r, g, b] = posterKeepHue(r, g, b, portrait ? 4 : 5);
     painted[index] = r;
     painted[index + 1] = g;
     painted[index + 2] = b;
     painted[index + 3] = 255;
   }
-  const flat = majorityFilter(painted, width, height, 2, mask);
+  const flat = majorityFilter(painted, width, height, portrait ? 3 : 2, mask);
   const ink = featureInk(smooth, width, height, mask, 78, Math.max(18, Math.round(shortSide * 0.055)));
   clearFruitInteriorInk(ink, flat, mask, width, height);
   const stroke = 2.2;
@@ -1418,21 +1550,28 @@ function paintWatercolor(
   contour: Float32Array,
 ) {
   const shortSide = Math.min(width, height);
-  const soft = boxBlur(src, width, height, Math.max(2, Math.round(shortSide * 0.012)));
+  const portrait = faceLike(src, mask);
+  const soft = boxBlur(src, width, height, Math.max(2, Math.round(shortSide * (portrait ? 0.012 : 0.008))));
   const flat = new Uint8ClampedArray(src.length);
   for (let pixel = 0; pixel < mask.length; pixel += 1) {
     if (!paintMask[pixel]) {
       continue;
     }
     const index = pixel * 4;
-    const [r, g, b] = posterKeepHue(soft[index] ?? 0, soft[index + 1] ?? 0, soft[index + 2] ?? 0, 5);
+    let r = soft[index] ?? 0;
+    let g = soft[index + 1] ?? 0;
+    let b = soft[index + 2] ?? 0;
+    if (portrait) {
+      [r, g, b] = liftWarmShadow(r, g, b, false);
+    }
+    [r, g, b] = posterKeepHue(r, g, b, portrait ? 4 : 5);
     flat[index] = r;
     flat[index + 1] = g;
     flat[index + 2] = b;
     flat[index + 3] = 255;
   }
-  const bloom = boxBlur(flat, width, height, Math.max(8, Math.round(shortSide * 0.04)));
-  const cell = Math.max(28, Math.round(shortSide / 5));
+  const bloom = boxBlur(flat, width, height, Math.max(portrait ? 8 : 10, Math.round(shortSide * (portrait ? 0.03 : 0.042))));
+  const cell = Math.max(36, Math.round(shortSide / 3.6));
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
       const pixel = y * width + x;
@@ -1440,25 +1579,26 @@ function paintWatercolor(
         continue;
       }
       const index = pixel * 4;
-      let r = (flat[index] ?? 0) * 0.34 + (bloom[index] ?? 0) * 0.66;
-      let g = (flat[index + 1] ?? 0) * 0.34 + (bloom[index + 1] ?? 0) * 0.66;
-      let b = (flat[index + 2] ?? 0) * 0.34 + (bloom[index + 2] ?? 0) * 0.66;
+      const flatWeight = portrait ? 0.4 : 0.48;
+      let r = (flat[index] ?? 0) * flatWeight + (bloom[index] ?? 0) * (1 - flatWeight);
+      let g = (flat[index + 1] ?? 0) * flatWeight + (bloom[index + 1] ?? 0) * (1 - flatWeight);
+      let b = (flat[index + 2] ?? 0) * flatWeight + (bloom[index + 2] ?? 0) * (1 - flatWeight);
       const pool = valueNoise(x, y, cell);
-      if (pool > 0.58) {
-        const lift = (pool - 0.58) * 0.75;
-        r += (236 - r) * lift;
-        g += (226 - g) * lift;
+      if (pool > 0.5) {
+        const lift = (pool - 0.5) * 0.85;
+        r += (238 - r) * lift;
+        g += (228 - g) * lift;
         b += (210 - b) * lift;
       }
       const edgeDist = contour[pixel] ?? INF;
-      if (!mask[pixel] || (edgeDist > 0 && edgeDist < 12)) {
-        const shade = mask[pixel] ? 0.52 + edgeDist * 0.036 : 0.42;
+      if (!mask[pixel] || (edgeDist > 0 && edgeDist < 16)) {
+        const shade = mask[pixel] ? 0.48 + edgeDist * 0.03 : 0.38;
         r *= shade;
         g *= shade;
         b *= shade * 0.9;
       }
-      const grain = 0.62 + hash2(x, y) * 0.5;
-      const fiber = 0.84 + hash2(x * 3 + 2, y * 5 + 1) * 0.26;
+      const grain = (portrait ? 0.9 : 0.8) + hash2(x, y) * (portrait ? 0.16 : 0.28);
+      const fiber = 0.92 + hash2(x * 3 + 2, y * 5 + 1) * 0.14;
       writePixel(dst, index, r * grain * fiber, g * grain * fiber, b * grain * fiber);
     }
   }
