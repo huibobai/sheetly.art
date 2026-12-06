@@ -85,9 +85,9 @@ export default function PrivacyPage() {
             IP it passes through, for the guest quota only.
           </li>
           <li>
-            <span className="font-medium">AI styles.</span> Only when you download a sheet in an AI look. Browsing
-            looks stays on this device and does not send the photo. The download sends that photo to the service that
-            draws the sticker.
+            <span className="font-medium">AI styles.</span> When you pick a look, we send that photo to the service
+            that draws the sticker, once for that look. Downloading a look you already previewed reuses that picture
+            and does not send the photo again. A look you have not previewed is sent when you download.
           </li>
           <li>
             <span className="font-medium">Google sign-in.</span> If you choose the Google button, Google receives that
@@ -135,8 +135,9 @@ export default function PrivacyPage() {
           days. They do not hold the pictures.
         </p>
         <p>
-          When you download a sheet in an AI look, we send the photo to the service that draws the sticker, and we ask that
-          service not to keep the request. We have not checked how long it keeps a copy. We still keep the web address
+          When you pick a look, or download a sheet in an AI look you have not previewed, we send the photo to the
+          service that draws the sticker, and we ask that service not to keep the request. We have not checked how long
+          it keeps a copy. We still keep the web address
           of a finished picture that passed our check, inside your sheet. Pictures sent before that request may still
           be kept by that service. We do not have a way to delete those one by one.
         </p>
