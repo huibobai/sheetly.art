@@ -180,13 +180,54 @@ test("a print file is A5 at 300 DPI in sRGB with gaps inside the border", async 
       assert.equal(separated, true);
     }
   }
-  const source = await sharp({ create: { width: 40, height: 40, channels: 3, background: "#cc3344" } }).png().toBuffer();
+  const width = 220;
+  const height = 220;
+  const raw = Buffer.alloc(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const index = (y * width + x) * 4;
+      const dx = x - 110;
+      const dy = y - 110;
+      const inside = dx * dx + dy * dy < 55 * 55;
+      raw[index] = inside ? 200 : 120;
+      raw[index + 1] = inside ? 40 : 150;
+      raw[index + 2] = inside ? 40 : 170;
+      raw[index + 3] = 255;
+    }
+  }
+  const source = await sharp(raw, { raw: { width, height, channels: 4 } }).png().toBuffer();
   const png = await buildPrintSheet(source);
   const spec = await readPrintSpec(png);
   assert.equal(spec.width, 1749);
   assert.equal(spec.height, 2481);
   assert.equal(spec.dpi, 300);
   assert.equal(spec.space, "srgb");
+  assert.equal(spec.hasAlpha, true);
+  const decoded = await sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  assert.equal(decoded.info.channels, 4);
+  assert.equal(decoded.data[3], 0, "sheet corner is transparent");
+  let red = 0;
+  let white = 0;
+  let blue = 0;
+  for (let index = 0; index < decoded.data.length; index += 4) {
+    const r = decoded.data[index];
+    const g = decoded.data[index + 1];
+    const b = decoded.data[index + 2];
+    const a = decoded.data[index + 3];
+    if (a < 200) {
+      continue;
+    }
+    if (r > 160 && g < 90 && b < 90) {
+      red += 1;
+    } else if (r > 230 && g > 230 && b > 230) {
+      white += 1;
+    } else if (r < 150 && g > 120 && b > 140) {
+      blue += 1;
+    }
+  }
+  assert.ok(red > 100, "subject remains");
+  assert.ok(white > 100, "white die-cut border remains");
+  assert.equal(blue, 0, "background is gone");
 });
 
 test("Printful drafts stay unconfirmed and are deleted, or not sent at all", async () => {

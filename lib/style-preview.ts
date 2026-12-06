@@ -2315,6 +2315,14 @@ function compositeDieCut(
 }
 
 /**
+ * Original photo as a sticker: subject only, even white die-cut, clear outside the border.
+ * Uses the same mask as the free preview. No model.
+ */
+export function renderCutoutSticker(pixels: Uint8ClampedArray, width: number, height: number): RgbaImage {
+  return compositeDieCut(pixels, width, height, previewMask(pixels, width, height));
+}
+
+/**
  * Styled sticker preview: the subject's colours, a bold look, and a white die-cut border.
  * `mask` is the subject from `previewMask`. Pass the same mask for every look on one photo.
  */

@@ -1,4 +1,5 @@
 import sharp from "sharp";
+import { renderCutoutSticker } from "@/lib/style-preview";
 import {
   PRINT_BORDER_PX,
   PRINT_COLUMNS,
@@ -44,25 +45,49 @@ export function printLayout(): {
   };
 }
 
-/** One sRGB PNG, 300 DPI, A5, with a white border and gaps between four copies of the subject. */
+const CUTOUT_EDGE = 900;
+
+/** Subject cut out, even white die-cut, transparent outside that border. */
+export async function buildStickerPng(source: Buffer): Promise<Buffer> {
+  const prepared = await sharp(source)
+    .rotate()
+    .resize(CUTOUT_EDGE, CUTOUT_EDGE, { fit: "inside", withoutEnlargement: true })
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const pixels = new Uint8ClampedArray(prepared.data.buffer, prepared.data.byteOffset, prepared.data.byteLength);
+  const cut = renderCutoutSticker(pixels, prepared.info.width, prepared.info.height);
+  return sharp(Buffer.from(cut.data), {
+    raw: { width: cut.width, height: cut.height, channels: 4 },
+  })
+    .toColorspace("srgb")
+    .png()
+    .toBuffer();
+}
+
+/**
+ * One transparent sRGB PNG, 300 DPI, A5.
+ * Four copies of the cut-out sticker, with gaps, inside the sheet margin.
+ */
 export async function buildPrintSheet(source: Buffer): Promise<Buffer> {
   const layout = printLayout();
   const cell = layout.cells[0];
   if (!cell) {
     throw new Error("print layout is empty");
   }
-  const sticker = await sharp(source)
-    .rotate()
-    .resize(cell.width, cell.height, { fit: "contain", background: "#ffffff" })
-    .toColorspace("srgb")
+  const sticker = await sharp(await buildStickerPng(source))
+    .resize(cell.width, cell.height, {
+      fit: "contain",
+      background: { r: 0, g: 0, b: 0, alpha: 0 },
+    })
     .png()
     .toBuffer();
   return sharp({
     create: {
       width: layout.widthPx,
       height: layout.heightPx,
-      channels: 3,
-      background: "#ffffff",
+      channels: 4,
+      background: { r: 0, g: 0, b: 0, alpha: 0 },
     },
   })
     .composite(layout.cells.map((item) => ({ input: sticker, left: item.left, top: item.top })))
@@ -72,14 +97,52 @@ export async function buildPrintSheet(source: Buffer): Promise<Buffer> {
     .toBuffer();
 }
 
-export async function readPrintSpec(png: Buffer): Promise<{ width: number; height: number; dpi: number; space: string }> {
+export async function readPrintSpec(
+  png: Buffer,
+): Promise<{ width: number; height: number; dpi: number; space: string; hasAlpha: boolean }> {
   const meta = await sharp(png).metadata();
   return {
     width: meta.width ?? 0,
     height: meta.height ?? 0,
     dpi: meta.density ?? 0,
     space: meta.space ?? "",
+    hasAlpha: Boolean(meta.hasAlpha),
   };
+}
+
+/** Small JPEG of the transparent sheet on a checker, so the clear ground is visible. */
+export async function buildPrintPreviewJpeg(png: Buffer): Promise<Buffer> {
+  const decoded = await sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const width = decoded.info.width;
+  const height = decoded.info.height;
+  const cell = 40;
+  const raw = Buffer.alloc(width * height * 3);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const light = (Math.floor(x / cell) + Math.floor(y / cell)) % 2 === 0;
+      const value = light ? 214 : 168;
+      const index = (y * width + x) * 3;
+      raw[index] = value;
+      raw[index + 1] = value;
+      raw[index + 2] = value;
+    }
+  }
+  const base = await sharp(raw, { raw: { width, height, channels: 3 } }).png().toBuffer();
+  const overlay = await sharp(decoded.data, {
+    raw: { width, height, channels: decoded.info.channels },
+  })
+    .png()
+    .toBuffer();
+  const flat = await sharp(base).composite([{ input: overlay }]).png().toBuffer();
+  let edge = 1000;
+  let quality = 72;
+  let out = await sharp(flat).resize(edge, edge, { fit: "inside" }).jpeg({ quality, mozjpeg: true }).toBuffer();
+  while (out.length > 500 * 1024 && quality > 40) {
+    quality -= 8;
+    edge -= 80;
+    out = await sharp(flat).resize(edge, edge, { fit: "inside" }).jpeg({ quality, mozjpeg: true }).toBuffer();
+  }
+  return out;
 }
 
 /** A small JPEG stand-in. Used when no model call is allowed. */

@@ -1390,11 +1390,19 @@ button.btn.btn-wrap {
 }
 
 .printed-test form,
-.printed-actions,
 .printed-looks {
   display: grid;
   gap: 0.75rem;
   justify-items: center;
+}
+
+.printed-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.75rem;
+  width: min(100%, 24rem);
+  margin-inline: auto;
 }
 
 .printed-test label {
@@ -1413,12 +1421,24 @@ button.btn.btn-wrap {
   overflow: hidden;
 }
 
-.printed-frame img,
-.printed-proof {
-  width: min(100%, 16rem);
-  height: 12rem;
+.printed-frame img {
+  width: 100%;
+  height: 100%;
   object-fit: contain;
+}
+
+.printed-proof {
+  width: min(100%, 20rem);
+  height: auto;
   margin-inline: auto;
+  background-color: #ddd8d0;
+  background-image:
+    linear-gradient(45deg, #c8c3bb 25%, transparent 25%),
+    linear-gradient(-45deg, #c8c3bb 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #c8c3bb 75%),
+    linear-gradient(-45deg, transparent 75%, #c8c3bb 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
 }
 
 .printed-looks {
