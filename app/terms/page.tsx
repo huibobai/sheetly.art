@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { LegalDocument, LegalEmailLink, LegalLinks, LegalSection } from "@/components/LegalDocument";
 import { LegalTextLink } from "@/components/LegalTextLink";
+import { siteCopy } from "@/lib/site-copy";
 
 export const metadata: Metadata = {
   title: "Terms of use · sheetly.art",
@@ -8,6 +9,7 @@ export const metadata: Metadata = {
 };
 
 export default function TermsPage() {
+  const copy = siteCopy();
   return (
     <LegalDocument
       title="Terms of use"
@@ -24,9 +26,7 @@ export default function TermsPage() {
 
       <LegalSection title="What Sheetly is">
         <p>
-          Sheetly turns photos you add into a sticker sheet you can download and print at home. You can keep the photo
-          as it is, or ask for an AI style. The first 3 downloads are free. After that, a 5-sheet pack is $3.99 and
-          adds 5 more downloads. Printed sheets delivered to your door are not offered yet. That service is coming soon.
+          {copy.termsWhat}
         </p>
       </LegalSection>
 
@@ -79,9 +79,7 @@ export default function TermsPage() {
 
       <LegalSection title="Print and delivery">
         <p>
-          Print-and-deliver is coming soon. When it exists, a person will review a sheet before it is printed. No sheet
-          may be sent to print unless that review mark is approved. You cannot set the mark yourself. Until that
-          service exists, there is nothing to order and nothing is printed by us.
+          {copy.termsDelivery}
         </p>
       </LegalSection>
 

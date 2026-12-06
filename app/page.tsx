@@ -7,15 +7,17 @@ import { UploadLink } from "@/components/UploadLink";
 import { packNoteFromQuery } from "@/lib/pack-copy";
 import { isPrelaunch } from "@/lib/launch";
 import { printedTestEnabled } from "@/lib/printed-test/gate";
+import { siteCopy } from "@/lib/site-copy";
 
 export default function Home({ searchParams }: PageProps<"/">) {
+  const copy = siteCopy();
   return (
     <>
       <section className="hero">
         <div className="container stage-grid">
           <div className="stage-copy">
             <h1>Your photo, now a sticker sheet</h1>
-            <p className="lead">Add a picture, pick a look, and print it at home.</p>
+            <p className="lead">{copy.heroLead}</p>
             <UploadLink />
           </div>
           <Suspense fallback={<p className="muted">Getting the scissors out…</p>}>
@@ -43,8 +45,8 @@ export default function Home({ searchParams }: PageProps<"/">) {
             </li>
             <li>
               <span className="num">3</span>
-              <h3>Download the file</h3>
-              <p>A PNG you can print at home.</p>
+              <h3>{copy.step3Title}</h3>
+              <p>{copy.step3Body}</p>
             </li>
           </ol>
         </div>
@@ -52,9 +54,9 @@ export default function Home({ searchParams }: PageProps<"/">) {
 
       <section className="band band-print reveal">
         <div className="container stack-lg">
-          <h2>Print at home today</h2>
-          <p>Free to try. No app needed. Download a file you can print at home.</p>
-          <p className="statement">Printed and delivered to your door is coming soon.</p>
+          <h2>{copy.printHeading}</h2>
+          <p>{copy.printBody}</p>
+          <p className="statement">{copy.printStatement}</p>
           <Suspense fallback={null}>
             <PrintedTestLink />
           </Suspense>
@@ -92,5 +94,11 @@ async function HomeEditor({ searchParams }: { searchParams: PageProps<"/">["sear
   const params = await searchParams;
   const sheetParam = params.sheet;
   const sheetId = typeof sheetParam === "string" ? sheetParam : null;
-  return <StickerCreator initialSheetId={sheetId} packNote={packNoteFromQuery(params.pack)} />;
+  return (
+    <StickerCreator
+      initialSheetId={sheetId}
+      packNote={packNoteFromQuery(params.pack)}
+      printed={printedTestEnabled()}
+    />
+  );
 }

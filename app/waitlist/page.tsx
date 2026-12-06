@@ -1,14 +1,14 @@
 import type { Metadata } from "next";
 import { OpeningSoon } from "@/components/OpeningSoon";
 import { isPrelaunch } from "@/lib/launch";
+import { siteCopy } from "@/lib/site-copy";
 
 const prelaunch = isPrelaunch();
+const copy = siteCopy();
 
 export const metadata: Metadata = {
   title: prelaunch ? "Opening soon · sheetly.art" : "sheetly.art",
-  description: prelaunch
-    ? "Sheetly is opening soon. Leave your email and we'll write when printed sticker sheets are for sale."
-    : "Sheetly is open. Make a sticker sheet and print it at home.",
+  description: prelaunch ? copy.waitlistSoon : copy.waitlistOpen,
 };
 
 export default function WaitlistPage() {

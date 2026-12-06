@@ -9,6 +9,7 @@ import { Header } from "@/components/Header";
 import { PrelaunchBanner } from "@/components/PrelaunchBanner";
 import { SiteFooter } from "@/components/SiteFooter";
 import { isPrelaunch, layoutRobots } from "@/lib/launch";
+import { siteCopy } from "@/lib/site-copy";
 import { isPopupEnabled } from "@/lib/popup";
 import "./globals.css";
 
@@ -32,7 +33,7 @@ async function PopupGate() {
 
 export const metadata: Metadata = {
   title: "sheetly.art · Turn any photo into a sticker sheet",
-  description: "Add a picture, pick a look, and watch your sticker sheet come together. Print it at home.",
+  description: siteCopy().metaDescription,
   ...(prelaunch ? { robots: layoutRobots(true) } : {}),
 };
 

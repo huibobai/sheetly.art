@@ -8,6 +8,7 @@ import { PhotoUpload } from "@/components/PhotoUpload";
 import { RightsConfirm } from "@/components/RightsConfirm";
 import { PhotoAdder } from "@/components/PhotoUpload";
 import { PHOTO_UPLOAD_INPUT_ID } from "@/components/UploadLink";
+import { printedVisitorLine } from "@/lib/site-copy";
 import { SignInPrompt, type SignedInResult } from "@/components/SignInPrompt";
 import { StickerSheet } from "@/components/StickerSheet";
 import type { GoogleLinkFallback } from "@/lib/auth-errors";
@@ -176,9 +177,11 @@ function StyleChoices({
 export function StickerCreator({
   initialSheetId,
   packNote = null,
+  printed = false,
 }: {
   initialSheetId: string | null;
   packNote?: string | null;
+  printed?: boolean;
 }) {
   const { user, loading, ensureAnonymousSession } = useAuth();
   const [photos, setPhotos] = useState<SheetPhoto[]>([]);
@@ -539,7 +542,9 @@ export function StickerCreator({
       return;
     }
     const message =
-      reason && reason !== "upload" ? reason : "The upload didn't finish. You can still print this photo.";
+      reason && reason !== "upload"
+        ? printedVisitorLine(reason, printed)
+        : printedVisitorLine("The upload didn't finish. You can still print this photo.", printed);
     setPhotos((current) =>
       current.map((photo) =>
         photo.id === id ? { ...photo, uploadFailed: true, localOnly: false, error: message } : photo,
