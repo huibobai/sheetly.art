@@ -109,7 +109,7 @@ function lookChoices(
       name: STYLE_LABELS[id],
       image: previews?.[id] ?? `/styles/${id}.webp`,
     })),
-    { id: "photo", name: "Original", image: photoUrl },
+    { id: "photo", name: "Original", image: photoUrl ?? "/styles/photo.webp" },
   ];
 }
 
@@ -502,14 +502,13 @@ export function StickerCreator({
   useEffect(() => {
     let cancelled = false;
     for (const photo of photos) {
-      void prepareStylePreview(photo.id, photo.previewUrl).catch(() => undefined);
-      for (const style of STICKER_STYLES) {
+      const id = photo.id;
+      const sourceUrl = photo.previewUrl;
+      const paintOne = (style: StickerStyle) => {
         if (photo.previews[style]) {
-          continue;
+          return Promise.resolve();
         }
-        const id = photo.id;
-        const sourceUrl = photo.previewUrl;
-        void renderStylePreview(id, sourceUrl, style)
+        return renderStylePreview(id, sourceUrl, style)
           .then((url) => {
             if (cancelled || !url || !mountedRef.current) {
               return;
@@ -524,7 +523,23 @@ export function StickerCreator({
             );
           })
           .catch(() => undefined);
-      }
+      };
+      void (async () => {
+        await prepareStylePreview(id, sourceUrl).catch(() => undefined);
+        if (cancelled) {
+          return;
+        }
+        // The look the visitor just picked is the only paint ahead of the others.
+        if (photo.style) {
+          await paintOne(photo.style);
+        }
+        for (const style of STICKER_STYLES) {
+          if (cancelled || style === photo.style) {
+            continue;
+          }
+          await paintOne(style);
+        }
+      })();
     }
     return () => {
       cancelled = true;
@@ -1001,15 +1016,6 @@ export function StickerCreator({
               ) : null}
             </div>
           )}
-          {photos.length === 0 ? (
-            <div className="sheet-caption">
-              <h2>
-                <span>1</span> Your photos
-              </h2>
-              <p>One photo or a bunch. Tap one, then pick its look.</p>
-              <p>Drop a photo on the sheet. JPG, PNG, or WEBP.</p>
-            </div>
-          ) : null}
         </div>
 
         {photos.length === 0 ? (
@@ -1053,6 +1059,16 @@ export function StickerCreator({
           </div>
         ) : null}
       </div>
+
+      {photos.length === 0 ? (
+        <div className="sheet-caption">
+          <h2>
+            <span>1</span> Your photos
+          </h2>
+          <p>One photo or a bunch. Tap one, then pick its look.</p>
+          <p>Drop a photo on the sheet. JPG, PNG, or WEBP.</p>
+        </div>
+      ) : null}
 
       {photos.length > 0 ? (
         <StickerSheet

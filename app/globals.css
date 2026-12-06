@@ -230,12 +230,16 @@ button.btn.btn-wrap {
 
 .bench-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(18rem, 24rem);
+  grid-template-columns: auto minmax(15.5rem, 18.5rem);
   gap: var(--space-md);
   align-items: center;
-  justify-items: stretch;
-  min-width: 0;
+  justify-content: center;
+  justify-items: center;
+  justify-self: center;
+  width: max-content;
   max-width: 100%;
+  margin-inline: auto;
+  min-width: 0;
 }
 
 .bench-grid > * {
@@ -245,7 +249,12 @@ button.btn.btn-wrap {
 
 .sheet-stack {
   position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
   min-width: 0;
+  max-width: 100%;
   border-radius: var(--radius-card);
   outline: none;
 }
@@ -282,15 +291,13 @@ button.btn.btn-wrap {
 }
 
 .sheet-caption {
-  position: absolute;
-  right: var(--space-md);
-  bottom: var(--space-md);
-  left: var(--space-md);
-  z-index: var(--z-raised);
+  position: static;
+  z-index: 1;
+  width: min(100%, 40rem);
+  margin-inline: auto;
   pointer-events: none;
-  padding: var(--space-sm) var(--space-md);
-  border-radius: 12px;
-  background: var(--color-paper);
+  padding: 4px 8px 0;
+  text-align: center;
 }
 
 .sheet-caption h2 {
@@ -315,12 +322,13 @@ button.btn.btn-wrap {
   aspect-ratio: 3 / 4;
   width: auto;
   max-width: 100%;
-  height: auto;
+  height: min(17.5rem, calc(100dvh - var(--banner-height) - 18.25rem));
+  max-height: none;
   margin-inline: auto;
+  flex: none;
   overflow: hidden;
   border: 2px solid var(--color-ink);
   border-radius: var(--radius-card);
-  max-height: min(32rem, calc(100dvh - var(--banner-height) - 11.5rem));
   background: var(--color-paper-3);
   box-shadow: var(--shadow-card);
 }
@@ -749,8 +757,10 @@ button.btn.btn-wrap {
 
 .live-photos {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(4, 4.5rem);
   gap: var(--space-xs);
+  width: max-content;
+  max-width: 100%;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -777,6 +787,8 @@ button.btn.btn-wrap {
 .thumb-frame {
   position: relative;
   display: block;
+  width: 4.5rem;
+  max-width: 100%;
   min-width: 0;
 }
 
@@ -790,7 +802,9 @@ button.btn.btn-wrap {
 
 .thumb-frame > img:first-child {
   aspect-ratio: 1;
-  width: 100%;
+  width: 4.5rem;
+  max-width: 100%;
+  height: auto;
   border-radius: 8px;
   object-fit: cover;
   background: var(--color-paper-2);
@@ -840,7 +854,7 @@ button.btn.btn-wrap {
 
 .rights-confirm {
   min-width: 0;
-  max-width: 100%;
+  max-width: min(100%, 26rem);
   overflow: visible;
 }
 
@@ -1087,6 +1101,11 @@ button.btn.btn-wrap {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .bench-grid {
+    width: 100%;
+    justify-self: stretch;
+  }
+
   .steps {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1129,13 +1148,23 @@ button.btn.btn-wrap {
   }
 
   .demo-sheet {
-    max-height: calc(100svh - 220px);
-    width: min(100%, 18rem);
+    height: min(18rem, calc(100svh - 280px));
+    width: auto;
+    max-width: calc(100vw - 32px);
   }
 
-  .btn.btn-primary {
-    width: 100%;
-    justify-self: stretch;
+  .stage-copy,
+  .hero .container,
+  .stage-grid {
+    max-width: 100%;
+  }
+
+  .stage-copy .btn.btn-primary {
+    width: max-content;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    justify-self: center;
   }
 
   .wordmark {
@@ -1160,15 +1189,76 @@ button.btn.btn-wrap {
   font-weight: 600;
 }
 
-@media (min-width: 80rem) and (max-height: 820px) {
-  .bench-grid {
-    grid-template-columns: minmax(0, 1fr) 17.5rem;
-    gap: var(--space-sm);
+@media (min-width: 80rem) and (max-height: 940px) {
+  .hero .stack-lg {
+    gap: 12px;
   }
 
   .stage-grid {
-    padding-block: 8px 10px;
-    gap: 8px;
+    padding-block: 4px 6px;
+    gap: 6px;
+  }
+
+  .stage-copy {
+    gap: 4px;
+  }
+
+  .hero h1 {
+    font-size: 2rem;
+  }
+
+  .stage-copy .lead {
+    font-size: 1rem;
+    line-height: 1.3;
+  }
+
+  .stage-copy .btn {
+    min-height: 40px;
+    padding-inline: 16px;
+  }
+
+  .bench-grid {
+    grid-template-columns: auto 13.25rem;
+    gap: 12px;
+  }
+
+  .demo-sheet {
+    height: min(16.25rem, calc(100svh - 27rem));
+  }
+
+  .tray {
+    gap: 4px;
+  }
+
+  .tray legend {
+    margin-bottom: 2px;
+  }
+
+  .tray-grid {
+    gap: 4px;
+  }
+
+  .chip {
+    padding: 3px;
+    gap: 2px;
+  }
+
+  .chip span {
+    font-size: 0.65rem;
+    line-height: 1.05;
+  }
+
+  .sheet-caption {
+    padding-top: 0;
+  }
+
+  .sheet-caption h2 {
+    font-size: 1.15rem;
+  }
+
+  .sheet-caption p {
+    margin-top: 2px;
+    font-size: 0.78rem;
   }
 }
 
@@ -1183,7 +1273,13 @@ button.btn.btn-wrap {
   }
 
   .demo-sheet {
-    max-height: min(30rem, calc(100dvh - var(--banner-height) - 52px - 11.75rem));
+    height: min(17rem, calc(100dvh - var(--banner-height) - 52px - 17.5rem));
+  }
+}
+
+@media (min-width: 80rem) and (max-height: 940px) {
+  .demo-sheet {
+    height: min(16.25rem, calc(100svh - 27rem));
   }
 }
 
