@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { connection } from "next/server";
 import { printedTestEnabled } from "@/lib/printed-test/gate";
 import { createUnconfirmedDraft, deleteDraft, printfulDraftPayload, readDraft } from "@/lib/printed-test/printful";
@@ -54,7 +54,7 @@ export async function POST(request: Request) {
   const token = process.env.PRINTFUL_API_TOKEN;
   if (action === "create") {
     const payload = printfulDraftPayload({
-      orderId: randomUUID(),
+      orderId: `pt${randomBytes(8).toString("hex")}`,
       address,
       fileUrl: fileUrl(request),
     });
