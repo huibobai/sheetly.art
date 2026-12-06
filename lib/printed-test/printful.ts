@@ -130,13 +130,24 @@ export type DraftView = {
   id: number | null;
   status: string;
   costs: Record<string, string> | null;
+  error: string;
 };
 
 const COST_KEYS = ["currency", "subtotal", "discount", "shipping", "tax", "vat", "total"] as const;
 
+function safeMessage(value: unknown): string {
+  const text = typeof value === "string" ? value : "";
+  return text
+    .replace(/https?:\/\/\S+/g, "[url]")
+    .replace(/bearer\s+\S+/gi, "bearer redacted")
+    .replace(/x-vercel-protection-bypass=\S+/gi, "bypass redacted")
+    .slice(0, 240);
+}
+
 function draftView(httpStatus: number, body: unknown): DraftView {
-  const result =
-    body && typeof body === "object" ? (body as { result?: { id?: unknown; status?: unknown; costs?: unknown } }).result : undefined;
+  const record = body && typeof body === "object" ? (body as { result?: unknown; error?: { message?: unknown } }) : {};
+  const result = record.result && typeof record.result === "object" ? (record.result as { id?: unknown; status?: unknown; costs?: unknown }) : undefined;
+  const errorText = safeMessage(record.error?.message ?? (typeof record.result === "string" ? record.result : ""));
   const costsIn = result?.costs && typeof result.costs === "object" ? (result.costs as Record<string, unknown>) : null;
   const costs: Record<string, string> = {};
   if (costsIn) {
@@ -152,11 +163,19 @@ function draftView(httpStatus: number, body: unknown): DraftView {
     id: typeof result?.id === "number" ? result.id : null,
     status: typeof result?.status === "string" ? result.status : "",
     costs: costsIn ? costs : null,
+    error: errorText,
   };
 }
 
 function logDraft(step: "create" | "read" | "delete", view: DraftView) {
-  console.info("printed-test printful", { step, httpStatus: view.httpStatus, id: view.id, status: view.status, costs: view.costs });
+  console.info("printed-test printful", {
+    step,
+    httpStatus: view.httpStatus,
+    id: view.id,
+    status: view.status,
+    costs: view.costs,
+    error: view.error,
+  });
 }
 
 /** Create one draft. The payload type fixes confirm to false, and this never charges or submits. */
@@ -166,11 +185,11 @@ export async function createUnconfirmedDraft(input: {
   fetchImpl?: typeof fetch;
 }): Promise<DraftView> {
   if (!draftIsUnconfirmed(input.payload)) {
-    return { httpStatus: 0, id: null, status: "", costs: null };
+    return { httpStatus: 0, id: null, status: "", costs: null, error: "" };
   }
   const token = input.token?.trim() ?? "";
   if (!token) {
-    return { httpStatus: 0, id: null, status: "", costs: null };
+    return { httpStatus: 0, id: null, status: "", costs: null, error: "" };
   }
   const fetchImpl = input.fetchImpl ?? fetch;
   const response = await fetchImpl("https://api.printful.com/orders", {
@@ -199,7 +218,7 @@ export async function readDraft(input: {
 }): Promise<DraftView> {
   const token = input.token?.trim() ?? "";
   if (!token || !Number.isInteger(input.id)) {
-    return { httpStatus: 0, id: null, status: "", costs: null };
+    return { httpStatus: 0, id: null, status: "", costs: null, error: "" };
   }
   const fetchImpl = input.fetchImpl ?? fetch;
   const response = await fetchImpl(`https://api.printful.com/orders/${input.id}`, {
@@ -224,7 +243,7 @@ export async function deleteDraft(input: {
 }): Promise<DraftView> {
   const token = input.token?.trim() ?? "";
   if (!token || !Number.isInteger(input.id)) {
-    return { httpStatus: 0, id: null, status: "", costs: null };
+    return { httpStatus: 0, id: null, status: "", costs: null, error: "" };
   }
   const fetchImpl = input.fetchImpl ?? fetch;
   const response = await fetchImpl(`https://api.printful.com/orders/${input.id}`, {
