@@ -6,8 +6,8 @@ import { createServiceClient, serviceRoleKey } from "@/lib/supabase/service";
 
 const memory = new Map<string, Buffer>();
 
-/** One public JPEG. The test route refuses every other address, and it never calls fal. */
-export const PUBLIC_TEST_IMAGE_URL = "https://httpbin.org/image/jpeg";
+/** One public JPEG. The test route refuses every other address, and it never calls a model. */
+export const PUBLIC_TEST_IMAGE_URL = "https://fastly.picsum.photos/id/40/320/240.jpg?hmac=0Mn4HN84OyOpnV4Fsu65oltDDjz9nZdNE5nKZMJXrM8";
 
 export type ProofStoreReport = {
   ok: boolean;
@@ -96,7 +96,10 @@ export async function readPublicTestImage(env: Env, url: string, fetchImpl: type
   }
   let response: Response;
   try {
-    response = await fetchImpl(url, { redirect: "manual" });
+    response = await fetchImpl(url, {
+      redirect: "manual",
+      headers: { accept: "image/jpeg", "user-agent": "SheetlyPrintedTest/1.0" },
+    });
   } catch (error) {
     console.info("printed-test proof download", { ok: false, detail: safeDetail(error instanceof Error ? error.message : "fetch failed") });
     return null;
