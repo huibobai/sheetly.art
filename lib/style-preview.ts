@@ -258,7 +258,7 @@ function trimEdgeFringe(pixels: Uint8ClampedArray, mask: Uint8Array, width: numb
     const saturation = max === 0 ? 0 : (max - min) / max;
     const light = (pr + pg + pb) / (3 * 255);
     const nearBackdrop = depth <= 14 && dr * dr + dg * dg + db * db < limit;
-    const greyFringe = depth <= 32 && saturation < 0.22 && light > 0.52;
+    const greyFringe = depth <= 16 && saturation < 0.16 && light > 0.7;
     if (nearBackdrop || greyFringe) {
       out[index] = 0;
     }
@@ -432,9 +432,8 @@ function erodeBy(mask: Uint8Array, width: number, height: number, radius: number
 }
 
 function tidyCutout(mask: Uint8Array, width: number, height: number) {
-  const shortSide = Math.min(width, height);
-  const openRadius = Math.max(2, Math.round(shortSide * 0.014));
-  const closeRadius = Math.max(2, Math.round(openRadius * 0.8));
+  const openRadius = 2;
+  const closeRadius = 2;
   const biggest = largestComponent(mask, width, height);
   const eroded = erodeBy(biggest, width, height, openRadius);
   const opened = eroded.some((value) => value) ? dilate(eroded, width, height, openRadius) : biggest;
@@ -576,109 +575,25 @@ function oklabToRgb(L: number, a: number, b: number): [number, number, number] {
   ];
 }
 
-function nearest(value: number, bands: number[]) {
-  let best = bands[0] ?? value;
-  let gap = Math.abs(value - best);
-  for (const band of bands) {
-    const next = Math.abs(value - band);
-    if (next < gap) {
-      best = band;
-      gap = next;
-    }
-  }
-  return best;
-}
-
-function dominantHue(src: Uint8ClampedArray, mask: Uint8Array) {
-  const bins = new Float64Array(24);
-  for (let pixel = 0; pixel < mask.length; pixel += 1) {
-    if (!mask[pixel]) {
-      continue;
-    }
-    const index = pixel * 4;
-    const [, a, b] = rgbToOklab(src[index] ?? 0, src[index + 1] ?? 0, src[index + 2] ?? 0);
-    const chroma = Math.hypot(a, b);
-    if (chroma < 0.025) {
-      continue;
-    }
-    let hue = Math.atan2(b, a);
-    if (hue < 0) {
-      hue += Math.PI * 2;
-    }
-    bins[Math.min(23, Math.floor((hue / (Math.PI * 2)) * 24))] += chroma;
-  }
-  let best = 0;
-  let peak = 0;
-  for (let index = 0; index < bins.length; index += 1) {
-    if ((bins[index] ?? 0) > peak) {
-      peak = bins[index] ?? 0;
-      best = index;
-    }
-  }
-  return ((best + 0.5) / 24) * Math.PI * 2;
-}
-
-/** Keep the hue, and snap lightness and chroma to a few clean bands. Near-greys stay grey. */
-function posterOklab(
-  r: number,
-  g: number,
-  b: number,
-  lightBands: number[],
-  chromaBands: number[],
-  hueSteps: number,
-  neutralAt = 0.018,
-  fallbackHue = Number.NaN,
-) {
+/**
+ * Snap lightness (and a little chroma) without moving the hue.
+ * Dark skin stays dark and warm. A red apple stays red. Eyes stay darker than cheeks.
+ */
+function posterKeepHue(r: number, g: number, b: number, lightSteps: number): [number, number, number] {
   const [L, a, bLab] = rgbToOklab(r, g, b);
-  const light = nearest(L, lightBands);
+  const lightDiv = Math.max(1, lightSteps - 1);
+  const light = Math.round(Math.min(0.94, Math.max(0.06, L)) * lightDiv) / lightDiv;
   const chroma = Math.hypot(a, bLab);
-  if (chroma < neutralAt) {
-    if (Number.isFinite(fallbackHue)) {
-      return oklabToRgb(light, Math.cos(fallbackHue) * 0.045, Math.sin(fallbackHue) * 0.045);
-    }
+  if (chroma < 0.012) {
     return oklabToRgb(light, 0, 0);
   }
-  let hue = Math.atan2(bLab, a);
-  if (hueSteps > 0) {
-    const step = (Math.PI * 2) / hueSteps;
-    hue = Math.round(hue / step) * step;
-  }
-  const amount = chroma < 0.04 ? chroma : nearest(chroma, chromaBands);
-  return oklabToRgb(light, Math.cos(hue) * amount, Math.sin(hue) * amount);
-}
-
-/** Replace speckles with the colour that already fills the neighbourhood. */
-function majorityFilter(src: Uint8ClampedArray, width: number, height: number, radius: number) {
-  const out = new Uint8ClampedArray(src.length);
-  const rad = Math.max(1, radius);
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const counts = new Map<number, number>();
-      let bestKey = 0;
-      let best = 0;
-      for (let dy = -rad; dy <= rad; dy += 1) {
-        const sy = Math.min(height - 1, Math.max(0, y + dy));
-        for (let dx = -rad; dx <= rad; dx += 1) {
-          const sx = Math.min(width - 1, Math.max(0, x + dx));
-          const index = (sy * width + sx) * 4;
-          const key =
-            ((src[index] ?? 0) << 16) | ((src[index + 1] ?? 0) << 8) | (src[index + 2] ?? 0);
-          const next = (counts.get(key) ?? 0) + 1;
-          counts.set(key, next);
-          if (next > best) {
-            best = next;
-            bestKey = key;
-          }
-        }
-      }
-      const index = (y * width + x) * 4;
-      out[index] = (bestKey >> 16) & 255;
-      out[index + 1] = (bestKey >> 8) & 255;
-      out[index + 2] = bestKey & 255;
-      out[index + 3] = 255;
-    }
-  }
-  return out;
+  const warm = a > 0.02 ? 1.22 : 1;
+  const grid = 0.025;
+  return oklabToRgb(
+    light,
+    Math.round((a * warm) / grid) * grid,
+    Math.round((bLab * (a > 0.02 ? 1.08 : 1)) / grid) * grid,
+  );
 }
 
 /** Edge-preserving smooth. A face averages with itself, not with the leaves behind it. */
@@ -736,6 +651,17 @@ function bilateral(
   return out;
 }
 
+function featureInk(src: Uint8ClampedArray, width: number, height: number, mask: Uint8Array, threshold: number, minimum: number) {
+  const edges = sobel(luminance(src, width, height), width, height);
+  const seed = new Uint8Array(width * height);
+  for (let index = 0; index < seed.length; index += 1) {
+    if (mask[index] && (edges[index] ?? 0) > threshold) {
+      seed[index] = 1;
+    }
+  }
+  return chamfer(keepLongStrokes(seed, width, height, minimum), width, height);
+}
+
 function paintCartoon(
   src: Uint8ClampedArray,
   dst: Uint8ClampedArray,
@@ -745,60 +671,18 @@ function paintCartoon(
   contour: Float32Array,
 ) {
   const shortSide = Math.min(width, height);
-  const smooth = bilateral(
-    src,
-    width,
-    height,
-    Math.max(2, Math.min(4, Math.round(shortSide * 0.011))),
-    1.8,
-    20,
-  );
-  const hue = dominantHue(smooth, mask);
+  const smooth = bilateral(src, width, height, 2, 1.35, 22);
   const flat = new Uint8ClampedArray(src.length);
   for (let pixel = 0; pixel < mask.length; pixel += 1) {
     const index = pixel * 4;
-    const [r, g, b] = posterOklab(
-      smooth[index] ?? 0,
-      smooth[index + 1] ?? 0,
-      smooth[index + 2] ?? 0,
-      [0.55, 0.68, 0.82],
-      [0.07, 0.13],
-      0,
-      0.03,
-      hue,
-    );
+    const [r, g, b] = posterKeepHue(smooth[index] ?? 0, smooth[index + 1] ?? 0, smooth[index + 2] ?? 0, 6);
     flat[index] = r;
     flat[index + 1] = g;
     flat[index + 2] = b;
   }
-  const clean = majorityFilter(flat, width, height, Math.max(2, Math.round(shortSide * 0.014)));
-  const seams = new Uint8Array(width * height);
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const pixel = y * width + x;
-      if (!mask[pixel]) {
-        continue;
-      }
-      const index = pixel * 4;
-      const nextX = x + 1 < width ? (pixel + 1) * 4 : -1;
-      const nextY = y + 1 < height ? (pixel + width) * 4 : -1;
-      for (const other of [nextX, nextY]) {
-        if (other < 0) {
-          continue;
-        }
-        const jump =
-          Math.abs((clean[index] ?? 0) - (clean[other] ?? 0)) +
-          Math.abs((clean[index + 1] ?? 0) - (clean[other + 1] ?? 0)) +
-          Math.abs((clean[index + 2] ?? 0) - (clean[other + 2] ?? 0));
-        if (jump > 70) {
-          seams[pixel] = 1;
-        }
-      }
-    }
-  }
-  const ink = chamfer(keepLongStrokes(seams, width, height, Math.max(16, Math.round(shortSide * 0.08))), width, height);
-  const stroke = Math.max(2.1, shortSide * 0.006);
-  const ring = Math.max(3.6, shortSide * 0.016);
+  const ink = featureInk(smooth, width, height, mask, 48, Math.max(12, Math.round(shortSide * 0.04)));
+  const stroke = 1.8;
+  const ring = Math.max(4.4, shortSide * 0.014);
   for (let pixel = 0; pixel < mask.length; pixel += 1) {
     if (!mask[pixel]) {
       continue;
@@ -806,10 +690,10 @@ function paintCartoon(
     const index = pixel * 4;
     const line = ink[pixel] <= stroke || ((contour[pixel] ?? INF) > 0 && (contour[pixel] ?? INF) <= ring);
     if (line) {
-      writePixel(dst, index, 16, 14, 20);
+      writePixel(dst, index, 18, 14, 16);
       continue;
     }
-    writePixel(dst, index, clean[index] ?? 0, clean[index + 1] ?? 0, clean[index + 2] ?? 0);
+    writePixel(dst, index, flat[index] ?? 0, flat[index + 1] ?? 0, flat[index + 2] ?? 0);
   }
 }
 
@@ -822,59 +706,18 @@ function paintOutline(
   contour: Float32Array,
 ) {
   const shortSide = Math.min(width, height);
-  const smooth = boxBlur(src, width, height, Math.max(4, Math.round(shortSide * 0.04)));
-  const hue = dominantHue(smooth, mask);
+  const smooth = bilateral(src, width, height, 2, 1.2, 18);
   const flat = new Uint8ClampedArray(src.length);
   for (let pixel = 0; pixel < mask.length; pixel += 1) {
     const index = pixel * 4;
-    const [r, g, b] = posterOklab(
-      smooth[index] ?? 0,
-      smooth[index + 1] ?? 0,
-      smooth[index + 2] ?? 0,
-      [0.78],
-      [0.1],
-      0,
-      0.03,
-      hue,
-    );
+    const [r, g, b] = posterKeepHue(smooth[index] ?? 0, smooth[index + 1] ?? 0, smooth[index + 2] ?? 0, 5);
     flat[index] = r;
     flat[index + 1] = g;
     flat[index + 2] = b;
   }
-  const boundaries = new Uint8Array(width * height);
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const pixel = y * width + x;
-      if (!mask[pixel]) {
-        continue;
-      }
-      const index = pixel * 4;
-      const neighbors = [
-        [x + 1, y],
-        [x, y + 1],
-      ];
-      for (const [nx, ny] of neighbors) {
-        if (nx >= width || ny >= height || !mask[ny * width + nx]) {
-          continue;
-        }
-        const other = (ny * width + nx) * 4;
-        const dr = Math.abs((flat[index] ?? 0) - (flat[other] ?? 0));
-        const dg = Math.abs((flat[index + 1] ?? 0) - (flat[other + 1] ?? 0));
-        const db = Math.abs((flat[index + 2] ?? 0) - (flat[other + 2] ?? 0));
-        if (dr + dg + db > 36) {
-          boundaries[pixel] = 1;
-          boundaries[ny * width + nx] = 1;
-        }
-      }
-    }
-  }
-  const ink = chamfer(
-    keepLongStrokes(boundaries, width, height, Math.max(10, Math.round(shortSide * 0.035))),
-    width,
-    height,
-  );
-  const stroke = 1.7;
-  const ring = Math.max(3.2, shortSide * 0.015);
+  const ink = featureInk(smooth, width, height, mask, 42, 10);
+  const stroke = 1.45;
+  const ring = Math.max(4.6, shortSide * 0.014);
   for (let pixel = 0; pixel < mask.length; pixel += 1) {
     if (!mask[pixel]) {
       continue;
@@ -882,7 +725,7 @@ function paintOutline(
     const index = pixel * 4;
     const line = ink[pixel] <= stroke || ((contour[pixel] ?? INF) > 0 && (contour[pixel] ?? INF) <= ring);
     if (line) {
-      writePixel(dst, index, 14, 12, 16);
+      writePixel(dst, index, 16, 12, 14);
       continue;
     }
     writePixel(dst, index, flat[index] ?? 0, flat[index + 1] ?? 0, flat[index + 2] ?? 0);
@@ -899,31 +742,21 @@ function paintWatercolor(
   contour: Float32Array,
 ) {
   const shortSide = Math.min(width, height);
-  const smooth = boxBlur(src, width, height, Math.max(6, Math.round(shortSide * 0.07)));
-  const hue = dominantHue(smooth, mask);
+  const soft = boxBlur(src, width, height, Math.max(1, Math.round(shortSide * 0.008)));
   const flat = new Uint8ClampedArray(src.length);
   for (let pixel = 0; pixel < mask.length; pixel += 1) {
     if (!paintMask[pixel]) {
       continue;
     }
     const index = pixel * 4;
-    const [r, g, b] = posterOklab(
-      smooth[index] ?? 0,
-      smooth[index + 1] ?? 0,
-      smooth[index + 2] ?? 0,
-      [0.48, 0.66],
-      [0.08, 0.15],
-      0,
-      0.03,
-      hue,
-    );
+    const [r, g, b] = posterKeepHue(soft[index] ?? 0, soft[index + 1] ?? 0, soft[index + 2] ?? 0, 6);
     flat[index] = r;
     flat[index + 1] = g;
     flat[index + 2] = b;
     flat[index + 3] = 255;
   }
-  const bloom = boxBlur(flat, width, height, Math.max(8, Math.round(shortSide * 0.04)));
-  const cell = Math.max(36, Math.round(shortSide / 4));
+  const bloom = boxBlur(flat, width, height, Math.max(3, Math.round(shortSide * 0.018)));
+  const cell = Math.max(28, Math.round(shortSide / 5));
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
       const pixel = y * width + x;
@@ -931,25 +764,25 @@ function paintWatercolor(
         continue;
       }
       const index = pixel * 4;
-      let r = (bloom[index] ?? 0) * 0.9 + (flat[index] ?? 0) * 0.1;
-      let g = (bloom[index + 1] ?? 0) * 0.9 + (flat[index + 1] ?? 0) * 0.1;
-      let b = (bloom[index + 2] ?? 0) * 0.9 + (flat[index + 2] ?? 0) * 0.1;
+      let r = (flat[index] ?? 0) * 0.72 + (bloom[index] ?? 0) * 0.28;
+      let g = (flat[index + 1] ?? 0) * 0.72 + (bloom[index + 1] ?? 0) * 0.28;
+      let b = (flat[index + 2] ?? 0) * 0.72 + (bloom[index + 2] ?? 0) * 0.28;
       const pool = valueNoise(x, y, cell);
-      if (pool > 0.55) {
-        const lift = (pool - 0.55) * 0.85;
-        r += (242 - r) * lift;
-        g += (238 - g) * lift;
-        b += (230 - b) * lift;
+      if (pool > 0.72) {
+        const lift = (pool - 0.72) * 0.35;
+        r += (236 - r) * lift;
+        g += (228 - g) * lift;
+        b += (220 - b) * lift;
       }
       const edgeDist = contour[pixel] ?? INF;
-      if (!mask[pixel] || (edgeDist > 0 && edgeDist < 10)) {
-        const shade = mask[pixel] ? 0.58 + edgeDist * 0.035 : 0.46;
+      if (!mask[pixel] || (edgeDist > 0 && edgeDist < 7)) {
+        const shade = mask[pixel] ? 0.72 + edgeDist * 0.035 : 0.55;
         r *= shade;
-        g *= shade * 0.96;
-        b *= shade * 0.92;
+        g *= shade;
+        b *= shade * 0.94;
       }
-      const grain = 0.78 + hash2(x, y) * 0.28;
-      const fiber = 0.88 + hash2(x * 3 + 2, y * 5 + 1) * 0.18;
+      const grain = 0.9 + hash2(x, y) * 0.16;
+      const fiber = 0.94 + hash2(x * 3 + 2, y * 5 + 1) * 0.1;
       writePixel(dst, index, r * grain * fiber, g * grain * fiber, b * grain * fiber);
     }
   }
