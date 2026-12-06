@@ -69,6 +69,46 @@ export async function buildStickerPng(source: Buffer): Promise<Buffer> {
  * One transparent sRGB PNG, 300 DPI, A5.
  * Four copies of the cut-out sticker, with gaps, inside the sheet margin.
  */
+async function sourceGround(source: Buffer): Promise<Array<[number, number, number]>> {
+  const decoded = await sharp(source).rotate().raw().toBuffer({ resolveWithObject: true });
+  const width = decoded.info.width;
+  const height = decoded.info.height;
+  const channels = decoded.info.channels;
+  const at = (x: number, y: number): [number, number, number] => {
+    const index = (y * width + x) * channels;
+    return [decoded.data[index] ?? 0, decoded.data[index + 1] ?? 0, decoded.data[index + 2] ?? 0];
+  };
+  return [at(1, 1), at(width - 2, 1), at(1, height - 2), at(width - 2, height - 2)];
+}
+
+/** Clear pixels that still match the proof's corner colour, so a grey studio ground does not print. */
+async function dropSourceGround(png: Buffer, source: Buffer): Promise<Buffer> {
+  const ground = await sourceGround(source);
+  const decoded = await sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const data = Buffer.from(decoded.data);
+  const limit = 22 * 22;
+  for (let index = 0; index < data.length; index += 4) {
+    if ((data[index + 3] ?? 0) < 16) {
+      continue;
+    }
+    const red = data[index] ?? 0;
+    const green = data[index + 1] ?? 0;
+    const blue = data[index + 2] ?? 0;
+    const matches = ground.some((color) => {
+      const distance = (red - color[0]) ** 2 + (green - color[1]) ** 2 + (blue - color[2]) ** 2;
+      return distance <= limit;
+    });
+    if (matches) {
+      data[index + 3] = 0;
+    }
+  }
+  return sharp(data, { raw: { width: decoded.info.width, height: decoded.info.height, channels: 4 } })
+    .toColorspace("srgb")
+    .png()
+    .withMetadata({ density: PRINT_DPI })
+    .toBuffer();
+}
+
 export async function buildPrintSheet(source: Buffer): Promise<Buffer> {
   const layout = printLayout();
   const cell = layout.cells[0];
@@ -82,7 +122,7 @@ export async function buildPrintSheet(source: Buffer): Promise<Buffer> {
     })
     .png()
     .toBuffer();
-  return sharp({
+  const sheet = await sharp({
     create: {
       width: layout.widthPx,
       height: layout.heightPx,
@@ -95,6 +135,7 @@ export async function buildPrintSheet(source: Buffer): Promise<Buffer> {
     .png()
     .withMetadata({ density: layout.dpi })
     .toBuffer();
+  return dropSourceGround(sheet, source);
 }
 
 export async function readPrintSpec(

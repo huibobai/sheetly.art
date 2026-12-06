@@ -2,6 +2,7 @@ import { connection } from "next/server";
 import sharp from "sharp";
 import { printedTestEnabled } from "@/lib/printed-test/gate";
 import { buildPrintSheet } from "@/lib/printed-test/print-file";
+import { readProofJpeg } from "@/lib/printed-test/proof-file";
 
 export const maxDuration = 30;
 
@@ -20,12 +21,15 @@ function printSheet(): Promise<Buffer> {
 }
 
 /** The A5 print file for the preview Printful check. No model call. */
-export async function GET() {
+export async function GET(request: Request) {
   await connection();
   if (!printedTestEnabled()) {
     return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
   }
-  const png = await printSheet();
+  const orderId = new URL(request.url).searchParams.get("order") ?? "";
+  const stored = orderId ? await readProofJpeg(process.env, orderId) : null;
+  console.info("printed-test print file", { orderId, stored: Boolean(stored), bytes: stored?.length ?? 0 });
+  const png = stored ? await buildPrintSheet(stored) : await printSheet();
   return new Response(new Uint8Array(png), {
     headers: {
       "content-type": "image/png",

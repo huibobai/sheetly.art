@@ -782,12 +782,6 @@ export function StickerCreator({
 
       <div className="bench-grid">
         <div id="upload" tabIndex={-1} className="sheet-stack">
-          {photos.length > 0 ? (
-            <div className="rights-slot">
-              <RightsConfirm checked={rightsConfirmed} hintId={rightsHintId} onChange={onRightsConfirmed} />
-              <p className="muted">Please don&apos;t upload characters, logos or celebrities.</p>
-            </div>
-          ) : null}
           {photos.length === 0 ? (
             <PhotoUpload
               showHeading={false}
@@ -805,27 +799,79 @@ export function StickerCreator({
               <DemoSheet />
             </PhotoUpload>
           ) : (
-            <div
-              className="stack"
-              onDragOver={(event) => {
-                event.preventDefault();
-              }}
-              onDrop={(event) => {
-                event.preventDefault();
-                const files = event.dataTransfer.files;
-                if (!files.length) {
-                  return;
-                }
-                if (photos.length >= MAX_PHOTOS) {
-                  setPhotoNote(PHOTO_LIMIT_MESSAGE);
-                  return;
-                }
-                adderRef.current?.addFiles(files);
-              }}
-            >
-              <h2>Your photos</h2>
-              <p className="muted">One photo or a bunch. Tap one, then pick its look.</p>
-              <ul className="live-photos">
+            <div className="demo-sheet photo-sheet" data-look={selected?.style ?? "photo"}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={displaySrc(browseUrl(selected ?? photos[0]))} alt="" />
+            </div>
+          )}
+        </div>
+
+        {photos.length === 0 ? (
+          <fieldset className="tray">
+            <legend>Pick a look</legend>
+            <div className="tray-grid">
+              {demoOptions.map((option) => (
+                <button
+                  key={option.id}
+                  type="button"
+                  className="chip"
+                  aria-pressed={demoLook === option.id}
+                  onClick={() => {
+                    demoLookRef.current = option.id;
+                    setDemoLook(option.id);
+                  }}
+                >
+                  {option.image ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={option.image} alt="" width={400} height={400} />
+                  ) : (
+                    <span className="chip-swatch" />
+                  )}
+                  <span>{option.name}</span>
+                </button>
+              ))}
+            </div>
+          </fieldset>
+        ) : selected ? (
+          <StyleChoices
+            label={`Style for photo ${selectedIndex + 1}`}
+            value={selected.style ?? "photo"}
+            photoUrl={displaySrc(selected.previewUrl)}
+            disabled={finishing}
+            rightsConfirmed={rightsConfirmed}
+            hintId={rightsHintId}
+            onChange={(value) => chooseStyle(selected.id, value)}
+          />
+        ) : null}
+      </div>
+
+      {photos.length > 0 ? (
+        <div className="with-photo">
+          <div className="rights-slot">
+            <RightsConfirm checked={rightsConfirmed} hintId={rightsHintId} onChange={onRightsConfirmed} />
+            <p className="muted">Please don&apos;t upload characters, logos or celebrities.</p>
+          </div>
+          <div
+            className="photos-block"
+            onDragOver={(event) => {
+              event.preventDefault();
+            }}
+            onDrop={(event) => {
+              event.preventDefault();
+              const files = event.dataTransfer.files;
+              if (!files.length) {
+                return;
+              }
+              if (photos.length >= MAX_PHOTOS) {
+                setPhotoNote(PHOTO_LIMIT_MESSAGE);
+                return;
+              }
+              adderRef.current?.addFiles(files);
+            }}
+          >
+            <h2>Your photos</h2>
+            <p className="muted">One photo or a bunch. Tap one, then pick its look.</p>
+            <ul className="live-photos">
                 {photos.map((photo, index) => {
                   const styling = finishing && Boolean(photo.style && !photo.results[photo.style]);
                   const active = photo.id === selected?.id;
@@ -916,50 +962,9 @@ export function StickerCreator({
                   Use on every photo
                 </button>
               ) : null}
-            </div>
-          )}
-        </div>
-
-        {photos.length === 0 ? (
-          <fieldset className="tray">
-            <legend>Pick a look</legend>
-            <div className="tray-grid">
-              {demoOptions.map((option) => (
-                <button
-                  key={option.id}
-                  type="button"
-                  className="chip"
-                  aria-pressed={demoLook === option.id}
-                  onClick={() => {
-                    demoLookRef.current = option.id;
-                    setDemoLook(option.id);
-                  }}
-                >
-                  {option.image ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={option.image} alt="" width={400} height={400} />
-                  ) : (
-                    <span className="chip-swatch" />
-                  )}
-                  <span>{option.name}</span>
-                </button>
-              ))}
-            </div>
-          </fieldset>
-        ) : selected ? (
-          <div className="stack">
-            <StyleChoices
-              label={`Style for photo ${selectedIndex + 1}`}
-              value={selected.style ?? "photo"}
-              photoUrl={displaySrc(selected.previewUrl)}
-              disabled={finishing}
-              rightsConfirmed={rightsConfirmed}
-              hintId={rightsHintId}
-              onChange={(value) => chooseStyle(selected.id, value)}
-            />
           </div>
-        ) : null}
-      </div>
+        </div>
+      ) : null}
 
       {photos.length > 0 ? (
         <StickerSheet

@@ -19,9 +19,12 @@ const address = {
   country: "US" as const,
 };
 
-function fileUrl(request: Request): string {
+function fileUrl(request: Request, orderId: string): string {
   const incoming = new URL(request.url);
   const file = new URL("/api/printed-test/print-file", incoming.origin);
+  if (orderId) {
+    file.searchParams.set("order", orderId);
+  }
   const share = incoming.searchParams.get("_vercel_share");
   if (share) {
     file.searchParams.set("_vercel_share", share);
@@ -44,10 +47,12 @@ export async function POST(request: Request) {
   }
   let action = "";
   let id = 0;
+  let orderId = "";
   try {
-    const body = (await request.json()) as { action?: unknown; id?: unknown };
+    const body = (await request.json()) as { action?: unknown; id?: unknown; orderId?: unknown };
     action = typeof body.action === "string" ? body.action : "";
     id = typeof body.id === "number" ? body.id : 0;
+    orderId = typeof body.orderId === "string" ? body.orderId : "";
   } catch {
     return json({ error: "That draft could not be updated." }, 400);
   }
@@ -56,7 +61,7 @@ export async function POST(request: Request) {
     const payload = printfulDraftPayload({
       orderId: `pt${randomBytes(8).toString("hex")}`,
       address,
-      fileUrl: fileUrl(request),
+      fileUrl: fileUrl(request, orderId),
     });
     const created = await createUnconfirmedDraft({ token, payload });
     if (created.id !== null && created.status !== "draft") {
