@@ -26,6 +26,10 @@ function fileUrl(request: Request): string {
   if (share) {
     file.searchParams.set("_vercel_share", share);
   }
+  const bypass = incoming.searchParams.get("x-vercel-protection-bypass");
+  if (bypass) {
+    file.searchParams.set("x-vercel-protection-bypass", bypass);
+  }
   return file.toString();
 }
 
