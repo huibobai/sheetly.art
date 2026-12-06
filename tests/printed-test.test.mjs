@@ -325,6 +325,7 @@ test("a proof picture is copied from the fal host and shown from this site", asy
 });
 
 test("a public test picture is allowed only behind the preview flag", async () => {
+  assert.equal(publicTestImageAllowed({ SHEETLY_PRINTED_TEST: "1", VERCEL_ENV: "preview", NODE_ENV: "production" }, PUBLIC_TEST_IMAGE_URL), true);
   assert.equal(publicTestImageAllowed({ SHEETLY_PRINTED_TEST: "1", VERCEL_ENV: "preview" }, PUBLIC_TEST_IMAGE_URL), true);
   assert.equal(publicTestImageAllowed({ SHEETLY_PRINTED_TEST: "1", VERCEL_ENV: "production" }, PUBLIC_TEST_IMAGE_URL), false);
   assert.equal(publicTestImageAllowed({ SHEETLY_PRINTED_TEST: "1" }, "https://v3.fal.media/files/proof.jpg"), false);

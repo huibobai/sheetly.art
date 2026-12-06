@@ -25,7 +25,7 @@ export function proofObjectPath(orderId: string) {
 }
 
 export function publicTestImageAllowed(env: Env, url: string): boolean {
-  if (env.VERCEL_ENV === "production" || env.NODE_ENV === "production") {
+  if (env.VERCEL_ENV === "production") {
     return false;
   }
   if (env.SHEETLY_PRINTED_TEST?.trim() !== "1") {
