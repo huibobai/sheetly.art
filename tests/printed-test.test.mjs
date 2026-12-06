@@ -8,6 +8,7 @@ import { allowPrintedRecipient, printedMessage, sendPrintedMessage } from "../li
 import { approveForReview, createPrintedOrder, markPaid, maySubmitForFulfilment, proofStep } from "../lib/printed-test/order.ts";
 import { assessPrintedPayPalOrder, printedCheckoutBody, printedPaypalCredentials } from "../lib/printed-test/paypal.ts";
 import { buildPrintSheet, buildStickerPng, printLayout, readPrintSpec } from "../lib/printed-test/print-file.ts";
+import { proofImageHref, readFalImage } from "../lib/printed-test/proof-file.ts";
 import { createDraftAndDelete, printfulDraftPayload } from "../lib/printed-test/printful.ts";
 import { reserveProofCall } from "../lib/printed-test/proof.ts";
 import { openOrders, sealOrders } from "../lib/printed-test/seal.ts";
@@ -292,6 +293,25 @@ test("a print cutout drops a pale ledge and a dark line under the subject", asyn
   assert.equal(pale, 0);
   assert.equal(dark, 0);
   assert.ok(fur > 200);
+});
+
+test("a proof picture is copied from the fal host and shown from this site", async () => {
+  assert.match(proofImageHref("52a04b4b-d58e-423b-9c13-4f00f09f9eea"), /^\/api\/printed-test\/proof-image\?order=/);
+  let called = false;
+  const refused = await readFalImage("https://example.com/proof.jpg", async () => {
+    called = true;
+    return new Response(new Uint8Array(64));
+  });
+  assert.equal(refused, null);
+  assert.equal(called, false);
+  const bytes = new Uint8Array(64);
+  bytes[0] = 0xff;
+  const copied = await readFalImage("https://v3.fal.media/files/proof.jpg", async () => new Response(bytes));
+  assert.equal(copied?.length, 64);
+  const source = readFileSync(new URL("../app/api/printed-test/proof/route.ts", import.meta.url), "utf8");
+  assert.match(source, /readFalImage\(proof\.url\)/);
+  assert.match(source, /proofImageHref\(orderId\)/);
+  assert.equal(source.includes("proofUrl = proof.url"), false);
 });
 
 test("Printful drafts stay unconfirmed and are deleted, or not sent at all", async () => {

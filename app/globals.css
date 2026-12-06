@@ -1379,6 +1379,23 @@ button.btn.btn-wrap {
   text-align: center;
 }
 
+.printed-test > h1 {
+  width: min(100%, 22rem);
+  max-width: 22rem;
+  margin: 0 auto;
+  font-size: clamp(1.75rem, 4vw, 2.5rem);
+  line-height: 1.2;
+}
+
+.printed-proof-block {
+  display: grid;
+  justify-items: center;
+  gap: 1rem;
+  width: min(100%, 24rem);
+  margin-inline: auto;
+  padding-top: 1.75rem;
+}
+
 .printed-test :is(p, li, h1, h2, label, legend) {
   text-align: center;
 }

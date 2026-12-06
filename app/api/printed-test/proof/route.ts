@@ -4,6 +4,7 @@ import { printedTestEnabled } from "@/lib/printed-test/gate";
 import { decodeImage } from "@/lib/printed-test/image";
 import { approveForReview, markProofReady, proofStep } from "@/lib/printed-test/order";
 import { readAiCalls, runStyledProof, writeAiCalls } from "@/lib/printed-test/proof";
+import { proofImageHref, putProofJpeg, readFalImage } from "@/lib/printed-test/proof-file";
 import { loadPrintedOrders, savePrintedOrders, upsertOrder } from "@/lib/printed-test/session";
 
 export const maxDuration = 60;
@@ -76,7 +77,14 @@ export async function POST(request: Request) {
       return json({ error: message, code: proof.reason }, proof.reason === "cap" ? 429 : 503);
     }
     writeAiCalls(proof.calls);
-    proofUrl = proof.url;
+    const bytes = await readFalImage(proof.url);
+    if (!bytes) {
+      console.info("printed-test proof had no readable picture", { orderId });
+      return json({ error: "The proof was made, but the picture could not be kept." }, 502);
+    }
+    const stored = await putProofJpeg(env, orderId, bytes);
+    console.info("printed-test proof kept", { orderId, bytes: bytes.length, stored });
+    proofUrl = proofImageHref(orderId);
   }
 
   const next = markProofReady(current, { proofUrl, redo: step === "redo" });
@@ -89,7 +97,7 @@ export async function POST(request: Request) {
     {
       ok: true,
       status: next.status,
-      proofUrl: next.proofUrl,
+      proofHref: next.proofUrl,
       redoUsed: next.redoUsed,
     },
     200,
