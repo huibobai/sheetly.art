@@ -44,7 +44,16 @@ test("every shipped style prompt passes the blocklist and keeps likeness", () =>
     assert.equal(blockedTermIn(style), null, style);
     assert.equal(blockedTermIn(STYLE_PROMPTS[style]), null, `${style}: ${blockedTermIn(STYLE_PROMPTS[style])}`);
     assert.match(STYLE_PROMPTS[style], /Keep the same subject, pose, and recognizable features\./);
+    assert.match(
+      STYLE_PROMPTS[style],
+      /Do not add any text, letters, numbers, words, watermark, signature, logo, picture frame, extra border, or stray marks\./,
+    );
   }
+  assert.match(STYLE_PROMPTS.cartoon, /thick clean black outlines/);
+  assert.match(STYLE_PROMPTS.cartoon, /hard cel shading/);
+  assert.match(STYLE_PROMPTS.watercolor, /pigment blooms/);
+  assert.match(STYLE_PROMPTS.watercolor, /soft wet edges/);
+  assert.match(STYLE_PROMPTS["pixel-art"], /chunky visible pixels, a limited color palette, and crisp hard edges/);
 });
 
 test("rights confirmation is only boolean true", () => {
