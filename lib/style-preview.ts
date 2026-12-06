@@ -259,7 +259,11 @@ function trimEdgeFringe(pixels: Uint8ClampedArray, mask: Uint8Array, width: numb
     const light = (pr + pg + pb) / (3 * 255);
     const nearBackdrop = depth <= 14 && dr * dr + dg * dg + db * db < limit;
     const greyFringe = depth <= 16 && saturation < 0.16 && light > 0.7;
-    if (nearBackdrop || greyFringe) {
+    const dullFringe = depth <= 12 && saturation < 0.2 && light > 0.4 && light < 0.82;
+    // A grey lobe stuck to the silhouette (table shadow, a rock) is not the subject.
+    // A red fruit and a green calyx stay: they are saturated, and the fruit is redder than it is green.
+    const dullLobe = depth <= 20 && saturation < 0.32 && light > 0.4 && pr < pg + 26;
+    if (nearBackdrop || greyFringe || dullFringe || dullLobe) {
       out[index] = 0;
     }
   }
@@ -352,9 +356,21 @@ export function previewMask(pixels: Uint8ClampedArray, width: number, height: nu
   if (removedIsClothing(pixels, raw) || !maskIsSubject(raw, width, height)) {
     return roundedRectMask(width, height);
   }
-  const cut = trimBaseDebris(
-    pixels,
-    tidyCutout(trimEdgeFringe(pixels, raw, width, height), width, height),
+  const cut = trimFrameEdge(
+    trimNarrowTips(
+      trimBaseSpikes(
+        trimBaseDebris(
+          pixels,
+          tidyCutout(trimEdgeFringe(pixels, raw, width, height), width, height),
+          width,
+          height,
+        ),
+        width,
+        height,
+      ),
+      width,
+      height,
+    ),
     width,
     height,
   );
@@ -432,13 +448,145 @@ function erodeBy(mask: Uint8Array, width: number, height: number, radius: number
 }
 
 function tidyCutout(mask: Uint8Array, width: number, height: number) {
-  const openRadius = 2;
-  const closeRadius = 2;
+  const openRadius = 3;
+  const closeRadius = 6;
   const biggest = largestComponent(mask, width, height);
   const eroded = erodeBy(biggest, width, height, openRadius);
   const opened = eroded.some((value) => value) ? dilate(eroded, width, height, openRadius) : biggest;
   const core = largestComponent(opened, width, height);
-  return erodeBy(dilate(core, width, height, closeRadius), width, height, closeRadius);
+  const closed = erodeBy(dilate(core, width, height, closeRadius), width, height, closeRadius);
+  const src = new Uint8ClampedArray(width * height * 4);
+  for (let index = 0; index < closed.length; index += 1) {
+    const value = closed[index] ? 255 : 0;
+    const offset = index * 4;
+    src[offset] = value;
+    src[offset + 1] = value;
+    src[offset + 2] = value;
+    src[offset + 3] = 255;
+  }
+  const blurred = boxBlur(src, width, height, 2);
+  const rounded = new Uint8Array(closed.length);
+  for (let index = 0; index < rounded.length; index += 1) {
+    rounded[index] = (blurred[index * 4] ?? 0) >= 140 ? 1 : 0;
+  }
+  const kept = largestComponent(rounded, width, height);
+  return kept.some((value) => value) ? kept : closed;
+}
+
+/** Remove thin spikes under the subject, such as a branch or a rock at a cat's paws. */
+function trimBaseSpikes(mask: Uint8Array, width: number, height: number) {
+  let minY = height;
+  let maxY = 0;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      if (!mask[y * width + x]) {
+        continue;
+      }
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  if (maxY <= minY) {
+    return mask;
+  }
+  const cut = maxY - Math.max(8, Math.round((maxY - minY) * 0.2));
+  const lower = new Uint8Array(mask.length);
+  for (let index = 0; index < mask.length; index += 1) {
+    const y = (index / width) | 0;
+    if (y >= cut && mask[index]) {
+      lower[index] = 1;
+    }
+  }
+  const opened = dilate(erodeBy(lower, width, height, 12), width, height, 12);
+  const out = mask.slice();
+  for (let index = 0; index < mask.length; index += 1) {
+    const y = (index / width) | 0;
+    if (y >= cut) {
+      out[index] = opened[index] ? 1 : 0;
+    }
+  }
+  const kept = largestComponent(out, width, height);
+  return kept.some((value) => value) ? kept : mask;
+}
+
+/** Cut a narrow point hanging under the subject, such as a twig or a rock under a paw. */
+function trimNarrowTips(mask: Uint8Array, width: number, height: number) {
+  let minY = height;
+  let maxY = 0;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      if (!mask[y * width + x]) {
+        continue;
+      }
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  if (maxY <= minY) {
+    return mask;
+  }
+  const start = maxY - Math.max(10, Math.round((maxY - minY) * 0.1));
+  const out = mask.slice();
+  for (let y = start; y <= maxY; y += 1) {
+    const ref = Math.max(minY, y - 18);
+    let above = 0;
+    for (let x = 0; x < width; x += 1) {
+      if (mask[ref * width + x]) {
+        above += 1;
+      }
+    }
+    const limit = Math.max(24, Math.round(above * 0.3));
+    let x = 0;
+    while (x < width) {
+      while (x < width && !out[y * width + x]) {
+        x += 1;
+      }
+      const runStart = x;
+      while (x < width && out[y * width + x]) {
+        x += 1;
+      }
+      if (x > runStart && x - runStart < limit) {
+        for (let column = runStart; column < x; column += 1) {
+          out[y * width + column] = 0;
+        }
+      }
+    }
+  }
+  const kept = largestComponent(out, width, height);
+  return kept.some((value) => value) ? kept : mask;
+}
+
+/** Drop a sliver that is only there because the subject was cut off by the photo edge. */
+function trimFrameEdge(mask: Uint8Array, width: number, height: number) {
+  const margin = Math.max(4, Math.round(Math.min(width, height) * 0.02));
+  let touches = false;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      if (!mask[y * width + x]) {
+        continue;
+      }
+      if (x < margin || y < margin || x >= width - margin || y >= height - margin) {
+        touches = true;
+        break;
+      }
+    }
+    if (touches) {
+      break;
+    }
+  }
+  if (!touches) {
+    return mask;
+  }
+  const out = mask.slice();
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      if (x < margin || y < margin || x >= width - margin || y >= height - margin) {
+        out[y * width + x] = 0;
+      }
+    }
+  }
+  const kept = largestComponent(out, width, height);
+  return kept.some((value) => value) ? kept : mask;
 }
 
 /** Drop a pale slab under the subject, such as the wall a cat is sitting on. */
@@ -478,7 +626,9 @@ function trimBaseDebris(pixels: Uint8ClampedArray, mask: Uint8Array, width: numb
       const min = Math.min(red, green, blue);
       const saturation = max === 0 ? 0 : (max - min) / max;
       const light = (red + green + blue) / (3 * 255);
-      if (light > 0.68 && saturation < 0.2) {
+      const paleSlab = light > 0.68 && saturation < 0.2;
+      const tableShadow = y > maxY - bboxH * 0.12 && saturation < 0.36 && light > 0.4 && red < green + 24;
+      if (paleSlab || tableShadow) {
         out[pixel] = 0;
       }
     }
@@ -576,14 +726,27 @@ function oklabToRgb(L: number, a: number, b: number): [number, number, number] {
 }
 
 /**
- * Snap lightness (and a little chroma) without moving the hue.
- * Dark skin stays dark and warm. A red apple stays red. Eyes stay darker than cheeks.
+ * Snap lightness onto a few bands and snap a,b onto a fine grid.
+ * The hue stays put, so dark skin stays warm and a red apple stays red.
+ * A grey-green shadow blotch is pulled warm. A real green eye or calyx is not.
  */
 function posterKeepHue(r: number, g: number, b: number, lightSteps: number): [number, number, number] {
-  const [L, a, bLab] = rgbToOklab(r, g, b);
+  let [L, a, bLab] = rgbToOklab(r, g, b);
   const lightDiv = Math.max(1, lightSteps - 1);
   const light = Math.round(Math.min(0.94, Math.max(0.06, L)) * lightDiv) / lightDiv;
-  const chroma = Math.hypot(a, bLab);
+  let chroma = Math.hypot(a, bLab);
+  if (a < -0.004 && chroma < 0.045 && L < 0.75) {
+    a = 0.02;
+    bLab = Math.max(0.03, Math.abs(bLab));
+    chroma = Math.hypot(a, bLab);
+  }
+  // Dark warm skin is low-chroma. A small brown floor keeps it from turning grey.
+  if (a >= 0 && chroma < 0.048 && L > 0.2 && L < 0.72) {
+    const scale = 0.04 / Math.max(chroma, 1e-4);
+    a *= scale;
+    bLab = Math.max(bLab, 0.012) * scale;
+    chroma = Math.hypot(a, bLab);
+  }
   if (chroma < 0.012) {
     return oklabToRgb(light, 0, 0);
   }
@@ -594,6 +757,77 @@ function posterKeepHue(r: number, g: number, b: number, lightSteps: number): [nu
     Math.round((a * warm) / grid) * grid,
     Math.round((bLab * (a > 0.02 ? 1.08 : 1)) / grid) * grid,
   );
+}
+
+/** Solid regions: the colour already shared by the neighbourhood replaces leftover specks. */
+function majorityFilter(src: Uint8ClampedArray, width: number, height: number, radius: number, mask: Uint8Array) {
+  const out = new Uint8ClampedArray(src.length);
+  const rad = Math.max(1, radius);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const pixel = y * width + x;
+      const index = pixel * 4;
+      if (!mask[pixel]) {
+        continue;
+      }
+      const counts = new Map<number, number>();
+      let bestKey = ((src[index] ?? 0) << 16) | ((src[index + 1] ?? 0) << 8) | (src[index + 2] ?? 0);
+      let best = 0;
+      for (let dy = -rad; dy <= rad; dy += 1) {
+        const sy = Math.min(height - 1, Math.max(0, y + dy));
+        for (let dx = -rad; dx <= rad; dx += 1) {
+          const sx = Math.min(width - 1, Math.max(0, x + dx));
+          const neighbor = sy * width + sx;
+          if (!mask[neighbor]) {
+            continue;
+          }
+          const at = neighbor * 4;
+          const key = ((src[at] ?? 0) << 16) | ((src[at + 1] ?? 0) << 8) | (src[at + 2] ?? 0);
+          const next = (counts.get(key) ?? 0) + 1;
+          counts.set(key, next);
+          if (next > best) {
+            best = next;
+            bestKey = key;
+          }
+        }
+      }
+      out[index] = (bestKey >> 16) & 255;
+      out[index + 1] = (bestKey >> 8) & 255;
+      out[index + 2] = bestKey & 255;
+      out[index + 3] = 255;
+    }
+  }
+  return out;
+}
+
+/** Black strokes where two flat colours meet, so a drawing has lines instead of photo shading. */
+function regionInk(flat: Uint8ClampedArray, width: number, height: number, mask: Uint8Array, jump: number) {
+  const seed = new Uint8Array(width * height);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const pixel = y * width + x;
+      if (!mask[pixel]) {
+        continue;
+      }
+      const index = pixel * 4;
+      const neighbors = [x + 1 < width ? pixel + 1 : -1, y + 1 < height ? pixel + width : -1];
+      for (const otherPixel of neighbors) {
+        if (otherPixel < 0 || !mask[otherPixel]) {
+          continue;
+        }
+        const other = otherPixel * 4;
+        const delta =
+          Math.abs((flat[index] ?? 0) - (flat[other] ?? 0)) +
+          Math.abs((flat[index + 1] ?? 0) - (flat[other + 1] ?? 0)) +
+          Math.abs((flat[index + 2] ?? 0) - (flat[other + 2] ?? 0));
+        if (delta > jump) {
+          seed[pixel] = 1;
+          seed[otherPixel] = 1;
+        }
+      }
+    }
+  }
+  return seed;
 }
 
 /** Edge-preserving smooth. A face averages with itself, not with the leaves behind it. */
@@ -651,6 +885,140 @@ function bilateral(
   return out;
 }
 
+/** A handful of flat colours in the photo's own hues. Shading becomes bands, not a gradient. */
+function flattenPalette(src: Uint8ClampedArray, width: number, height: number, mask: Uint8Array, colors: number) {
+  const samples: [number, number, number][] = [];
+  for (let pixel = 0; pixel < mask.length; pixel += 3) {
+    if (!mask[pixel]) {
+      continue;
+    }
+    const index = pixel * 4;
+    samples.push(rgbToOklab(src[index] ?? 0, src[index + 1] ?? 0, src[index + 2] ?? 0));
+  }
+  const out = new Uint8ClampedArray(src.length);
+  if (samples.length < colors) {
+    out.set(src);
+    return out;
+  }
+  samples.sort((left, right) => left[0] - right[0]);
+  const centroids = Array.from({ length: colors }, (_, slot) => {
+    const pick = samples[Math.min(samples.length - 1, Math.floor(((slot + 0.5) * samples.length) / colors))];
+    return [pick?.[0] ?? 0, pick?.[1] ?? 0, pick?.[2] ?? 0];
+  });
+  const assign = new Int16Array(mask.length);
+  for (let iter = 0; iter < 5; iter += 1) {
+    const sum = Array.from({ length: colors }, () => [0, 0, 0, 0]);
+    for (let pixel = 0; pixel < mask.length; pixel += 1) {
+      if (!mask[pixel]) {
+        continue;
+      }
+      const index = pixel * 4;
+      const lab = rgbToOklab(src[index] ?? 0, src[index + 1] ?? 0, src[index + 2] ?? 0);
+      let best = 0;
+      let bestDistance = Infinity;
+      for (let slot = 0; slot < colors; slot += 1) {
+        const centroid = centroids[slot] ?? [0, 0, 0];
+        const dL = lab[0] - (centroid[0] ?? 0);
+        const da = lab[1] - (centroid[1] ?? 0);
+        const db = lab[2] - (centroid[2] ?? 0);
+        const distance = dL * dL * 2.4 + da * da + db * db;
+        if (distance < bestDistance) {
+          bestDistance = distance;
+          best = slot;
+        }
+      }
+      assign[pixel] = best;
+      const bin = sum[best];
+      if (!bin) {
+        continue;
+      }
+      bin[0] = (bin[0] ?? 0) + lab[0];
+      bin[1] = (bin[1] ?? 0) + lab[1];
+      bin[2] = (bin[2] ?? 0) + lab[2];
+      bin[3] = (bin[3] ?? 0) + 1;
+    }
+    for (let slot = 0; slot < colors; slot += 1) {
+      const bin = sum[slot];
+      const count = bin?.[3] ?? 0;
+      if (!count) {
+        continue;
+      }
+      centroids[slot] = [(bin?.[0] ?? 0) / count, (bin?.[1] ?? 0) / count, (bin?.[2] ?? 0) / count];
+    }
+  }
+  const chromatic = centroids.filter((centroid) => Math.hypot(centroid[1] ?? 0, centroid[2] ?? 0) > 0.035);
+  const rgb = centroids.map((centroid) => {
+    let L = centroid[0] ?? 0;
+    let a = centroid[1] ?? 0;
+    let b = centroid[2] ?? 0;
+    let chroma = Math.hypot(a, b);
+    const warmPool = chromatic.filter((other) => (other[1] ?? 0) > 0.015);
+    const pool = warmPool.length ? warmPool : chromatic;
+    if (chroma < 0.05 && pool.length) {
+      let hueA = pool[0]?.[1] ?? 0;
+      let hueB = pool[0]?.[2] ?? 0;
+      let nearest = Infinity;
+      for (const other of pool) {
+        const da = a - (other[1] ?? 0);
+        const db = b - (other[2] ?? 0);
+        const distance = da * da + db * db;
+        if (distance < nearest) {
+          nearest = distance;
+          hueA = other[1] ?? 0;
+          hueB = other[2] ?? 0;
+        }
+      }
+      const hueChroma = Math.max(1e-4, Math.hypot(hueA, hueB));
+      a = (hueA / hueChroma) * 0.06;
+      b = (hueB / hueChroma) * 0.06;
+      chroma = 0.06;
+    }
+    if (a < -0.012 && pool.length) {
+      const hueChroma = Math.max(1e-4, Math.hypot(a, b));
+      const warm = pool[0];
+      let hueA = warm?.[1] ?? 0.04;
+      let hueB = warm?.[2] ?? 0.04;
+      let nearest = Infinity;
+      for (const other of pool) {
+        const da = a - (other[1] ?? 0);
+        const db = b - (other[2] ?? 0);
+        const distance = da * da + db * db;
+        if (distance < nearest) {
+          nearest = distance;
+          hueA = other[1] ?? 0;
+          hueB = other[2] ?? 0;
+        }
+      }
+      const scale = Math.max(1e-4, Math.hypot(hueA, hueB));
+      a = (hueA / scale) * Math.max(0.05, Math.min(0.1, hueChroma));
+      b = (hueB / scale) * Math.max(0.05, Math.min(0.1, hueChroma));
+      chroma = Math.hypot(a, b);
+    }
+    if (a > 0.012 && chroma > 0.03) {
+      const target = Math.min(0.18, chroma * 1.28);
+      a = (a / chroma) * target;
+      b = (b / chroma) * target;
+    }
+    if (L < 0.2 && chroma > 0.04) {
+      L = 0.24;
+    }
+    return oklabToRgb(L, a, b);
+  });
+  for (let pixel = 0; pixel < mask.length; pixel += 1) {
+    const slot = assign[pixel] ?? -1;
+    if (slot < 0) {
+      continue;
+    }
+    const color = rgb[slot] ?? [0, 0, 0];
+    const index = pixel * 4;
+    out[index] = color[0];
+    out[index + 1] = color[1];
+    out[index + 2] = color[2];
+    out[index + 3] = 255;
+  }
+  return out;
+}
+
 function featureInk(src: Uint8ClampedArray, width: number, height: number, mask: Uint8Array, threshold: number, minimum: number) {
   const edges = sobel(luminance(src, width, height), width, height);
   const seed = new Uint8Array(width * height);
@@ -662,6 +1030,308 @@ function featureInk(src: Uint8ClampedArray, width: number, height: number, mask:
   return chamfer(keepLongStrokes(seed, width, height, minimum), width, height);
 }
 
+function colorKeyAt(src: Uint8ClampedArray, index: number) {
+  return ((src[index] ?? 0) << 16) | ((src[index + 1] ?? 0) << 8) | (src[index + 2] ?? 0);
+}
+
+function hueGap(left: [number, number, number], right: [number, number, number]) {
+  const leftChroma = Math.hypot(left[1], left[2]);
+  const rightChroma = Math.hypot(right[1], right[2]);
+  if (leftChroma < 0.04 || rightChroma < 0.04) {
+    return 0;
+  }
+  let gap = Math.abs(Math.atan2(left[2], left[1]) - Math.atan2(right[2], right[1]));
+  if (gap > Math.PI) {
+    gap = Math.PI * 2 - gap;
+  }
+  return gap;
+}
+
+/**
+ * Fold speckles into the large colour beside them.
+ * A darker blob that is big enough to be an eye, or a different hue big enough to be a stem, stays.
+ */
+function coalesceRegions(
+  src: Uint8ClampedArray,
+  width: number,
+  height: number,
+  mask: Uint8Array,
+  minArea: number,
+  weldLight = 0,
+) {
+  const labels = new Int32Array(mask.length);
+  labels.fill(-1);
+  const queue = new Int32Array(mask.length);
+  const areas: number[] = [];
+  const keys: number[] = [];
+  const labs: [number, number, number][] = [];
+  let label = 0;
+  for (let start = 0; start < mask.length; start += 1) {
+    if (!mask[start] || labels[start] >= 0) {
+      continue;
+    }
+    const key = colorKeyAt(src, start * 4);
+    let head = 0;
+    let tail = 0;
+    labels[start] = label;
+    queue[tail] = start;
+    tail += 1;
+    let area = 0;
+    let lSum = 0;
+    let aSum = 0;
+    let bSum = 0;
+    while (head < tail) {
+      const index = queue[head] ?? 0;
+      head += 1;
+      area += 1;
+      const at = index * 4;
+      const lab = rgbToOklab(src[at] ?? 0, src[at + 1] ?? 0, src[at + 2] ?? 0);
+      lSum += lab[0];
+      aSum += lab[1];
+      bSum += lab[2];
+      const x = index % width;
+      const y = (index / width) | 0;
+      const neighbors = [
+        x > 0 ? index - 1 : -1,
+        x + 1 < width ? index + 1 : -1,
+        y > 0 ? index - width : -1,
+        y + 1 < height ? index + width : -1,
+      ];
+      for (const next of neighbors) {
+        if (next < 0 || !mask[next] || labels[next] >= 0) {
+          continue;
+        }
+        if (colorKeyAt(src, next * 4) !== key) {
+          continue;
+        }
+        labels[next] = label;
+        queue[tail] = next;
+        tail += 1;
+      }
+    }
+    areas.push(area);
+    keys.push(key);
+    labs.push([lSum / area, aSum / area, bSum / area]);
+    label += 1;
+  }
+  const bestNeighbor = new Int32Array(label);
+  bestNeighbor.fill(-1);
+  const bestArea = new Int32Array(label);
+  bestArea.fill(-1);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const index = y * width + x;
+      const id = labels[index] ?? -1;
+      if (id < 0) {
+        continue;
+      }
+      const neighbors = [x + 1 < width ? index + 1 : -1, y + 1 < height ? index + width : -1];
+      for (const next of neighbors) {
+        if (next < 0) {
+          continue;
+        }
+        const other = labels[next] ?? -1;
+        if (other < 0 || other === id) {
+          continue;
+        }
+        const otherArea = areas[other] ?? 0;
+        if (otherArea > (bestArea[id] ?? -1)) {
+          bestArea[id] = otherArea;
+          bestNeighbor[id] = other;
+        }
+        if ((areas[id] ?? 0) < otherArea || bestNeighbor[other] < 0) {
+          if ((areas[id] ?? 0) > (bestArea[other] ?? -1)) {
+            bestArea[other] = areas[id] ?? 0;
+            bestNeighbor[other] = id;
+          }
+        }
+      }
+    }
+  }
+  const replace = keys.slice();
+  for (let id = 0; id < label; id += 1) {
+    const area = areas[id] ?? 0;
+    const neighbor = bestNeighbor[id] ?? -1;
+    if (area >= minArea || neighbor < 0) {
+      continue;
+    }
+    const mine = labs[id] ?? [0, 0, 0];
+    const theirs = labs[neighbor] ?? [0, 0, 0];
+    const closeShade =
+      weldLight > 0 &&
+      (areas[neighbor] ?? 0) > area &&
+      Math.abs(mine[0] - theirs[0]) < weldLight &&
+      hueGap(mine, theirs) < 0.5;
+    if (!closeShade) {
+      if (area >= minArea) {
+        continue;
+      }
+      const keepHue = area > minArea * 0.28 && hueGap(mine, theirs) > 0.55;
+      const keepDark = area > minArea * 0.8 && mine[0] + 0.2 < theirs[0];
+      if (keepHue || keepDark) {
+        continue;
+      }
+    }
+    replace[id] = keys[neighbor] ?? replace[id] ?? 0;
+  }
+  const out = new Uint8ClampedArray(src.length);
+  for (let index = 0; index < mask.length; index += 1) {
+    const id = labels[index] ?? -1;
+    if (id < 0) {
+      continue;
+    }
+    const key = replace[id] ?? 0;
+    const at = index * 4;
+    out[at] = (key >> 16) & 255;
+    out[at + 1] = (key >> 8) & 255;
+    out[at + 2] = key & 255;
+    out[at + 3] = 255;
+  }
+  return out;
+}
+
+/** A dark feature (eye, stripe, stem) is drawn as its rim, not as a filled black hole. */
+function featureRim(flat: Uint8ClampedArray, width: number, height: number, mask: Uint8Array) {
+  const seed = new Uint8Array(width * height);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const pixel = y * width + x;
+      if (!mask[pixel]) {
+        continue;
+      }
+      const at = pixel * 4;
+      const lab = rgbToOklab(flat[at] ?? 0, flat[at + 1] ?? 0, flat[at + 2] ?? 0);
+      if (lab[0] >= 0.36) {
+        continue;
+      }
+      const neighbors = [
+        x > 0 ? pixel - 1 : -1,
+        x + 1 < width ? pixel + 1 : -1,
+        y > 0 ? pixel - width : -1,
+        y + 1 < height ? pixel + width : -1,
+      ];
+      for (const next of neighbors) {
+        if (next < 0 || !mask[next]) {
+          continue;
+        }
+        const there = next * 4;
+        const other = rgbToOklab(flat[there] ?? 0, flat[there + 1] ?? 0, flat[there + 2] ?? 0);
+        if (other[0] > lab[0] + 0.1) {
+          seed[pixel] = 1;
+          break;
+        }
+      }
+    }
+  }
+  return seed;
+}
+
+function clearFruitInteriorInk(
+  ink: Float32Array,
+  flat: Uint8ClampedArray,
+  mask: Uint8Array,
+  width: number,
+  height: number,
+) {
+  let minY = height;
+  let maxY = 0;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      if (!mask[y * width + x]) {
+        continue;
+      }
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  if (maxY <= minY) {
+    return;
+  }
+  const stemCut = minY + (maxY - minY) * 0.3;
+  for (let y = 0; y < height; y += 1) {
+    if (y < stemCut) {
+      continue;
+    }
+    for (let x = 0; x < width; x += 1) {
+      const pixel = y * width + x;
+      if (!mask[pixel]) {
+        continue;
+      }
+      const at = pixel * 4;
+      const lab = rgbToOklab(flat[at] ?? 0, flat[at + 1] ?? 0, flat[at + 2] ?? 0);
+      const chroma = Math.hypot(lab[1], lab[2]);
+      const hue = (Math.atan2(lab[2], lab[1]) * 180) / Math.PI;
+      if (chroma > 0.09 && hue > 15 && hue < 52) {
+        ink[pixel] = INF;
+      }
+    }
+  }
+}
+
+function drawingSeams(
+  flat: Uint8ClampedArray,
+  width: number,
+  height: number,
+  mask: Uint8Array,
+  features: boolean,
+) {
+  const seed = new Uint8Array(width * height);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const pixel = y * width + x;
+      if (!mask[pixel]) {
+        continue;
+      }
+      const neighbors = [x + 1 < width ? pixel + 1 : -1, y + 1 < height ? pixel + width : -1];
+      for (const otherPixel of neighbors) {
+        if (otherPixel < 0 || !mask[otherPixel]) {
+          continue;
+        }
+        const leftAt = pixel * 4;
+        const rightAt = otherPixel * 4;
+        const left = rgbToOklab(flat[leftAt] ?? 0, flat[leftAt + 1] ?? 0, flat[leftAt + 2] ?? 0);
+        const right = rgbToOklab(flat[rightAt] ?? 0, flat[rightAt + 1] ?? 0, flat[rightAt + 2] ?? 0);
+        const darker = Math.min(left[0], right[0]);
+        const feature = features && Math.abs(left[0] - right[0]) > 0.16 && darker < 0.32;
+        if (hueGap(left, right) > 0.8 || feature) {
+          seed[pixel] = 1;
+          seed[otherPixel] = 1;
+        }
+      }
+    }
+  }
+  return seed;
+}
+
+function posterFill(
+  src: Uint8ClampedArray,
+  width: number,
+  height: number,
+  mask: Uint8Array,
+  lightSteps: number,
+  minArea: number,
+  cleanup: number,
+  weldLight = 0,
+) {
+  const painted = new Uint8ClampedArray(src.length);
+  for (let pixel = 0; pixel < mask.length; pixel += 1) {
+    if (!mask[pixel]) {
+      continue;
+    }
+    const index = pixel * 4;
+    const [r, g, b] = posterKeepHue(src[index] ?? 0, src[index + 1] ?? 0, src[index + 2] ?? 0, lightSteps);
+    painted[index] = r;
+    painted[index + 1] = g;
+    painted[index + 2] = b;
+    painted[index + 3] = 255;
+  }
+  let cleaned = painted;
+  for (let pass = 0; pass < (weldLight > 0 ? 2 : 1); pass += 1) {
+    cleaned = coalesceRegions(cleaned, width, height, mask, minArea, weldLight);
+  }
+  return majorityFilter(cleaned, width, height, cleanup, mask);
+}
+
 function paintCartoon(
   src: Uint8ClampedArray,
   dst: Uint8ClampedArray,
@@ -671,18 +1341,21 @@ function paintCartoon(
   contour: Float32Array,
 ) {
   const shortSide = Math.min(width, height);
-  const smooth = bilateral(src, width, height, 2, 1.35, 22);
-  const flat = new Uint8ClampedArray(src.length);
+  const smooth = bilateral(src, width, height, 3, 1.8, 26);
+  const painted = new Uint8ClampedArray(src.length);
   for (let pixel = 0; pixel < mask.length; pixel += 1) {
     const index = pixel * 4;
-    const [r, g, b] = posterKeepHue(smooth[index] ?? 0, smooth[index + 1] ?? 0, smooth[index + 2] ?? 0, 6);
-    flat[index] = r;
-    flat[index + 1] = g;
-    flat[index + 2] = b;
+    const [r, g, b] = posterKeepHue(smooth[index] ?? 0, smooth[index + 1] ?? 0, smooth[index + 2] ?? 0, 5);
+    painted[index] = r;
+    painted[index + 1] = g;
+    painted[index + 2] = b;
+    painted[index + 3] = 255;
   }
-  const ink = featureInk(smooth, width, height, mask, 48, Math.max(12, Math.round(shortSide * 0.04)));
-  const stroke = 1.8;
-  const ring = Math.max(4.4, shortSide * 0.014);
+  const flat = majorityFilter(painted, width, height, 2, mask);
+  const ink = featureInk(smooth, width, height, mask, 78, Math.max(18, Math.round(shortSide * 0.055)));
+  clearFruitInteriorInk(ink, flat, mask, width, height);
+  const stroke = 2.2;
+  const ring = Math.max(4.4, Math.min(6, shortSide * 0.016));
   for (let pixel = 0; pixel < mask.length; pixel += 1) {
     if (!mask[pixel]) {
       continue;
@@ -690,7 +1363,7 @@ function paintCartoon(
     const index = pixel * 4;
     const line = ink[pixel] <= stroke || ((contour[pixel] ?? INF) > 0 && (contour[pixel] ?? INF) <= ring);
     if (line) {
-      writePixel(dst, index, 18, 14, 16);
+      writePixel(dst, index, 16, 12, 14);
       continue;
     }
     writePixel(dst, index, flat[index] ?? 0, flat[index + 1] ?? 0, flat[index + 2] ?? 0);
@@ -706,18 +1379,21 @@ function paintOutline(
   contour: Float32Array,
 ) {
   const shortSide = Math.min(width, height);
-  const smooth = bilateral(src, width, height, 2, 1.2, 18);
-  const flat = new Uint8ClampedArray(src.length);
+  const smooth = bilateral(src, width, height, 3, 2.6, 40);
+  const painted = new Uint8ClampedArray(src.length);
   for (let pixel = 0; pixel < mask.length; pixel += 1) {
     const index = pixel * 4;
-    const [r, g, b] = posterKeepHue(smooth[index] ?? 0, smooth[index + 1] ?? 0, smooth[index + 2] ?? 0, 5);
-    flat[index] = r;
-    flat[index + 1] = g;
-    flat[index + 2] = b;
+    const [r, g, b] = posterKeepHue(smooth[index] ?? 0, smooth[index + 1] ?? 0, smooth[index + 2] ?? 0, 3);
+    painted[index] = r;
+    painted[index + 1] = g;
+    painted[index + 2] = b;
+    painted[index + 3] = 255;
   }
-  const ink = featureInk(smooth, width, height, mask, 42, 10);
-  const stroke = 1.45;
-  const ring = Math.max(4.6, shortSide * 0.014);
+  const flat = majorityFilter(painted, width, height, 3, mask);
+  const ink = featureInk(smooth, width, height, mask, 58, Math.max(18, Math.round(shortSide * 0.05)));
+  clearFruitInteriorInk(ink, flat, mask, width, height);
+  const stroke = 2.6;
+  const ring = Math.max(3.4, Math.min(5.6, shortSide * 0.018));
   for (let pixel = 0; pixel < mask.length; pixel += 1) {
     if (!mask[pixel]) {
       continue;
@@ -725,7 +1401,7 @@ function paintOutline(
     const index = pixel * 4;
     const line = ink[pixel] <= stroke || ((contour[pixel] ?? INF) > 0 && (contour[pixel] ?? INF) <= ring);
     if (line) {
-      writePixel(dst, index, 16, 12, 14);
+      writePixel(dst, index, 10, 8, 10);
       continue;
     }
     writePixel(dst, index, flat[index] ?? 0, flat[index + 1] ?? 0, flat[index + 2] ?? 0);
@@ -742,20 +1418,20 @@ function paintWatercolor(
   contour: Float32Array,
 ) {
   const shortSide = Math.min(width, height);
-  const soft = boxBlur(src, width, height, Math.max(1, Math.round(shortSide * 0.008)));
+  const soft = boxBlur(src, width, height, Math.max(2, Math.round(shortSide * 0.012)));
   const flat = new Uint8ClampedArray(src.length);
   for (let pixel = 0; pixel < mask.length; pixel += 1) {
     if (!paintMask[pixel]) {
       continue;
     }
     const index = pixel * 4;
-    const [r, g, b] = posterKeepHue(soft[index] ?? 0, soft[index + 1] ?? 0, soft[index + 2] ?? 0, 6);
+    const [r, g, b] = posterKeepHue(soft[index] ?? 0, soft[index + 1] ?? 0, soft[index + 2] ?? 0, 5);
     flat[index] = r;
     flat[index + 1] = g;
     flat[index + 2] = b;
     flat[index + 3] = 255;
   }
-  const bloom = boxBlur(flat, width, height, Math.max(3, Math.round(shortSide * 0.018)));
+  const bloom = boxBlur(flat, width, height, Math.max(8, Math.round(shortSide * 0.04)));
   const cell = Math.max(28, Math.round(shortSide / 5));
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
@@ -764,25 +1440,25 @@ function paintWatercolor(
         continue;
       }
       const index = pixel * 4;
-      let r = (flat[index] ?? 0) * 0.72 + (bloom[index] ?? 0) * 0.28;
-      let g = (flat[index + 1] ?? 0) * 0.72 + (bloom[index + 1] ?? 0) * 0.28;
-      let b = (flat[index + 2] ?? 0) * 0.72 + (bloom[index + 2] ?? 0) * 0.28;
+      let r = (flat[index] ?? 0) * 0.34 + (bloom[index] ?? 0) * 0.66;
+      let g = (flat[index + 1] ?? 0) * 0.34 + (bloom[index + 1] ?? 0) * 0.66;
+      let b = (flat[index + 2] ?? 0) * 0.34 + (bloom[index + 2] ?? 0) * 0.66;
       const pool = valueNoise(x, y, cell);
-      if (pool > 0.72) {
-        const lift = (pool - 0.72) * 0.35;
+      if (pool > 0.58) {
+        const lift = (pool - 0.58) * 0.75;
         r += (236 - r) * lift;
-        g += (228 - g) * lift;
-        b += (220 - b) * lift;
+        g += (226 - g) * lift;
+        b += (210 - b) * lift;
       }
       const edgeDist = contour[pixel] ?? INF;
-      if (!mask[pixel] || (edgeDist > 0 && edgeDist < 7)) {
-        const shade = mask[pixel] ? 0.72 + edgeDist * 0.035 : 0.55;
+      if (!mask[pixel] || (edgeDist > 0 && edgeDist < 12)) {
+        const shade = mask[pixel] ? 0.52 + edgeDist * 0.036 : 0.42;
         r *= shade;
         g *= shade;
-        b *= shade * 0.94;
+        b *= shade * 0.9;
       }
-      const grain = 0.9 + hash2(x, y) * 0.16;
-      const fiber = 0.94 + hash2(x * 3 + 2, y * 5 + 1) * 0.1;
+      const grain = 0.62 + hash2(x, y) * 0.5;
+      const fiber = 0.84 + hash2(x * 3 + 2, y * 5 + 1) * 0.26;
       writePixel(dst, index, r * grain * fiber, g * grain * fiber, b * grain * fiber);
     }
   }
