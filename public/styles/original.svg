@@ -3,5 +3,4 @@
   <rect x="78" y="64" width="244" height="200" rx="18" fill="none" stroke="#241c18" stroke-width="10"/>
   <circle cx="150" cy="132" r="22" fill="none" stroke="#241c18" stroke-width="10"/>
   <path d="M98 236 L158 168 L206 208 L246 176 L302 236" fill="none" stroke="#241c18" stroke-width="10" stroke-linejoin="round"/>
-  <text x="200" y="332" text-anchor="middle" font-family="Georgia, serif" font-size="42" font-weight="700" fill="#241c18">Original</text>
 </svg>

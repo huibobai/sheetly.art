@@ -806,7 +806,9 @@ function oklabToRgb(L: number, a: number, b: number): [number, number, number] {
  * A grey-green shadow blotch is pulled warm. A real green eye or calyx is not.
  */
 function posterKeepHue(r: number, g: number, b: number, lightSteps: number): [number, number, number] {
-  let [L, a, bLab] = rgbToOklab(r, g, b);
+  const [L, a0, b0] = rgbToOklab(r, g, b);
+  let a = a0;
+  let bLab = b0;
   const lightDiv = Math.max(1, lightSteps - 1);
   const light = Math.round(Math.min(0.94, Math.max(0.06, L)) * lightDiv) / lightDiv;
   let chroma = Math.hypot(a, bLab);
@@ -1649,7 +1651,7 @@ function paintCartoon(
       } else if (isScarf(L, chroma, hue) && cloth.scarf) {
         [r, g, b] = cloth.scarf;
       } else if (!isHeadwrap(L, chroma, hue) && !isScarf(L, chroma, hue)) {
-        [r, g, b] = oklabToRgb(0.56, 0.042, 0.058);
+        [r, g, b] = oklabToRgb(0.84, 0.028, 0.04);
       }
     }
     [r, g, b] = posterKeepHue(r, g, b, 5);
@@ -1753,6 +1755,7 @@ function paintName(dst: Uint8ClampedArray, width: number, height: number, mask: 
     R: ["11110", "10001", "10001", "11110", "10100", "10010", "10001"],
     S: ["01111", "10000", "10000", "01110", "00001", "00001", "11110"],
     T: ["11111", "00100", "00100", "00100", "00100", "00100", "00100"],
+    U: ["10001", "10001", "10001", "10001", "10001", "10001", "01110"],
     W: ["10001", "10001", "10001", "10101", "10101", "01010", "01010"],
     X: ["10001", "10001", "01010", "00100", "01010", "10001", "10001"],
     Y: ["10001", "10001", "01010", "00100", "00100", "00100", "00100"],
@@ -2200,8 +2203,11 @@ function namedStandIn(style: StickerStyle, src: Uint8ClampedArray, mask: Uint8Ar
   if (style === "kawaii" || style === "anime" || style === "clay" || style === "pixel-art") {
     return style === "pixel-art" ? "Pixel Art" : style === "kawaii" ? "Kawaii" : style === "anime" ? "Anime" : "Clay";
   }
-  if (style === "watercolor" && !faceLike(src, mask) && !mostlyRedFruit(src, mask)) {
+  if (style === "watercolor" && !faceLike(src, mask)) {
     return "Watercolor";
+  }
+  if (style === "outline" && mostlyRedFruit(src, mask)) {
+    return "Outline";
   }
   return null;
 }
