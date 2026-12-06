@@ -6,12 +6,14 @@ const creator = readFileSync(new URL("../components/StickerCreator.tsx", import.
 const page = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
 const generate = readFileSync(new URL("../app/api/generate/route.ts", import.meta.url), "utf8");
 
-test("style chips use the fixed samples and the photo is not filter-styled", () => {
-  assert.match(creator, /image: `\/styles\/\$\{id\}\.webp`/);
-  assert.doesNotMatch(creator, /style-preview|buildStylePreviews|renderSheetStylePreview/);
-  assert.match(creator, /src=\{displaySrc\(photo\.previewUrl\)\}/);
-  assert.match(creator, /className="thumb-sample"/);
-  assert.match(creator, /Your photo stays as-is here/);
+test("style chips stay the fixed samples, and a picked look previews on the photo", () => {
+  assert.match(creator, /\/styles\/\$\{id\}\.webp/);
+  assert.match(creator, /name: "Original"/);
+  assert.match(creator, /renderStylePreview/);
+  assert.match(creator, /src=\{displaySrc\(browseUrl\(photo\)\)\}/);
+  assert.match(creator, /Quick preview, your download is freshly drawn\./);
+  assert.doesNotMatch(creator, /className="thumb-sample"/);
+  assert.doesNotMatch(creator, /Your photo stays as-is here/);
   assert.doesNotMatch(page, /Dashed lines show the scissors|cut-map|SHEET_CUT_LINE/);
 });
 
