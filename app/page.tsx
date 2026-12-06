@@ -1,10 +1,12 @@
 import { Suspense } from "react";
 import Link from "next/link";
+import { connection } from "next/server";
 import { OpeningSoon } from "@/components/OpeningSoon";
 import { StickerCreator } from "@/components/StickerCreator";
 import { UploadLink } from "@/components/UploadLink";
 import { packNoteFromQuery } from "@/lib/pack-copy";
 import { isPrelaunch } from "@/lib/launch";
+import { printedTestEnabled } from "@/lib/printed-test/gate";
 
 export default function Home({ searchParams }: PageProps<"/">) {
   return (
@@ -53,6 +55,9 @@ export default function Home({ searchParams }: PageProps<"/">) {
           <h2>Print at home today</h2>
           <p>Free to try. No app needed. Download a file you can print at home.</p>
           <p className="statement">Printed and delivered to your door is coming soon.</p>
+          <Suspense fallback={null}>
+            <PrintedTestLink />
+          </Suspense>
         </div>
       </section>
 
@@ -68,6 +73,18 @@ export default function Home({ searchParams }: PageProps<"/">) {
         </div>
       </section>
     </>
+  );
+}
+
+async function PrintedTestLink() {
+  await connection();
+  if (!printedTestEnabled()) {
+    return null;
+  }
+  return (
+    <p>
+      <Link href="/printed-test">Printed sheet test</Link>
+    </p>
   );
 }
 

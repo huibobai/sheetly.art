@@ -1,0 +1,235 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import sharp from "sharp";
+import { test } from "node:test";
+import { parseUsAddress } from "../lib/printed-test/address.ts";
+import { printedDatabaseBlocked, printedTestEnabled } from "../lib/printed-test/gate.ts";
+import { allowPrintedRecipient, printedMessage, sendPrintedMessage } from "../lib/printed-test/email.ts";
+import { approveForReview, createPrintedOrder, markPaid, maySubmitForFulfilment, proofStep } from "../lib/printed-test/order.ts";
+import { assessPrintedPayPalOrder, printedCheckoutBody, printedPaypalCredentials } from "../lib/printed-test/paypal.ts";
+import { buildPrintSheet, printLayout, readPrintSpec } from "../lib/printed-test/print-file.ts";
+import { createDraftAndDelete, printfulDraftPayload } from "../lib/printed-test/printful.ts";
+import { reserveProofCall } from "../lib/printed-test/proof.ts";
+import { openOrders, sealOrders } from "../lib/printed-test/seal.ts";
+import { PAYPAL_LIVE_API, PAYPAL_SANDBOX_API } from "../lib/paypal.ts";
+import { isBlockedOrderPath } from "../lib/launch.ts";
+
+const address = {
+  fullName: "Sheetly Test",
+  line1: "1 Test Street",
+  line2: "",
+  city: "Austin",
+  state: "TX",
+  postalCode: "73301",
+  country: "US",
+};
+
+test("the printed test stays off in production and off the public checkout paths", () => {
+  assert.equal(printedTestEnabled({}), false);
+  assert.equal(printedTestEnabled({ SHEETLY_PRINTED_TEST: "1" }), true);
+  assert.equal(printedTestEnabled({ SHEETLY_PRINTED_TEST: "1", VERCEL_ENV: "production" }), false);
+  assert.equal(printedTestEnabled({ SHEETLY_PRINTED_TEST: "1", VERCEL_ENV: "preview" }), true);
+  for (const path of ["/checkout", "/order", "/orders", "/buy", "/cart", "/pay", "/payment", "/api/checkout", "/api/order"]) {
+    assert.equal(isBlockedOrderPath(path), true, path);
+  }
+  assert.equal(isBlockedOrderPath("/printed-test"), false);
+  assert.equal(printedDatabaseBlocked("https://kryvetmamtmjoognrtuj.supabase.co"), true);
+  assert.equal(printedDatabaseBlocked("https://rufxzlbcewgzjwwpdsfw.supabase.co"), true);
+  assert.equal(printedDatabaseBlocked("https://jbgvcoqjqdojbfezndwt.supabase.co"), true);
+  assert.equal(printedDatabaseBlocked(undefined), true);
+});
+
+test("a US address is required and other countries are refused", () => {
+  assert.equal(parseUsAddress(address).ok, true);
+  assert.equal(parseUsAddress({ ...address, country: "CA" }).ok, false);
+  assert.equal(parseUsAddress({ ...address, state: "ZZ" }).ok, false);
+  assert.equal(parseUsAddress({ ...address, postalCode: "733" }).ok, false);
+});
+
+test("sandbox checkout is 19.99 USD and the live host is refused", () => {
+  const body = printedCheckoutBody({
+    purchaseId: "11111111-1111-1111-1111-111111111111",
+    returnUrl: "https://preview.example/printed-test/return",
+    cancelUrl: "https://preview.example/printed-test/return?cancel=1",
+    address,
+  });
+  assert.equal(body.purchase_units[0].amount.value, "19.99");
+  assert.equal(body.purchase_units[0].amount.currency_code, "USD");
+  assert.equal(body.purchase_units[0].shipping.address.country_code, "US");
+  assert.equal(body.payment_source.paypal.experience_context.shipping_preference, "SET_PROVIDED_ADDRESS");
+  assert.equal(printedPaypalCredentials({}), null);
+  assert.equal(
+    printedPaypalCredentials({
+      PAYPAL_CLIENT_ID: "client",
+      PAYPAL_CLIENT_SECRET: "secret",
+      PAYPAL_ENV: "live",
+      PAYPAL_API_BASE: PAYPAL_SANDBOX_API,
+    }),
+    null,
+  );
+  assert.equal(
+    printedPaypalCredentials({
+      PAYPAL_CLIENT_ID: "client",
+      PAYPAL_CLIENT_SECRET: "secret",
+      PAYPAL_API_BASE: PAYPAL_LIVE_API,
+      PAYPAL_ENV: "live",
+      VERCEL_ENV: "preview",
+    }),
+    null,
+  );
+  assert.equal(
+    printedPaypalCredentials({
+      PAYPAL_CLIENT_ID: "client",
+      PAYPAL_CLIENT_SECRET: "secret",
+      VERCEL_ENV: "production",
+    }),
+    null,
+  );
+  const ready = printedPaypalCredentials({
+    PAYPAL_CLIENT_ID: "client",
+    PAYPAL_CLIENT_SECRET: "secret",
+    VERCEL_ENV: "preview",
+  });
+  assert.equal(ready && ready.base, PAYPAL_SANDBOX_API);
+});
+
+test("a capture must be a completed 19.99 USD payment for our id", () => {
+  const orderId = "PAYPALORDER1";
+  const customId = "11111111-1111-1111-1111-111111111111";
+  const completed = {
+    id: orderId,
+    status: "COMPLETED",
+    purchase_units: [
+      {
+        custom_id: customId,
+        amount: { currency_code: "USD", value: "19.99" },
+        payments: { captures: [{ id: "CAP1", status: "COMPLETED", amount: { currency_code: "USD", value: "19.99" } }] },
+      },
+    ],
+  };
+  assert.equal(assessPrintedPayPalOrder(completed, { orderId, customId }).ok, true);
+  const packPrice = structuredClone(completed);
+  packPrice.purchase_units[0].amount.value = "3.99";
+  packPrice.purchase_units[0].payments.captures[0].amount.value = "3.99";
+  assert.equal(assessPrintedPayPalOrder(packPrice, { orderId, customId }).ok, false);
+});
+
+test("approval parks the order and never submits it", () => {
+  const created = createPrintedOrder({ look: "cartoon", address });
+  created.paypalOrderId = "PAYPALORDER1";
+  assert.equal(proofStep(created, "generate"), null);
+  const paid = markPaid(created, { paypalOrderId: "PAYPALORDER1", captureId: "CAP1" });
+  assert.ok(paid);
+  assert.equal(paid.order.status, "paid");
+  assert.equal(proofStep(paid.order, "generate"), "generate");
+  assert.equal(proofStep(paid.order, "redo"), null);
+  const ready = { ...paid.order, status: "proof_ready", proofAttempts: 1 };
+  assert.equal(proofStep(ready, "redo"), "redo");
+  const reviewed = approveForReview(ready);
+  assert.equal(reviewed && reviewed.status, "in_review");
+  assert.equal(proofStep(reviewed, "generate"), null);
+  assert.equal(proofStep(reviewed, "redo"), null);
+  assert.equal(maySubmitForFulfilment(), false);
+  const again = markPaid(paid.order, { paypalOrderId: "PAYPALORDER1", captureId: "CAP1" });
+  assert.equal(again && again.replay, true);
+});
+
+test("the proof cap stops at 10 calls and 40 cents", () => {
+  assert.equal(reserveProofCall(9).ok, true);
+  assert.equal(reserveProofCall(10).ok, false);
+  assert.deepEqual(reserveProofCall(9), { ok: true, calls: 10, spendUsd: 0.4 });
+});
+
+test("order mail goes only to the Resend test inbox and the footer is the site title", async () => {
+  const message = printedMessage("paid", "11111111-1111-1111-1111-111111111111");
+  assert.equal(message.to, "delivered@resend.dev");
+  assert.equal(message.text.endsWith("Sheetly"), true);
+  assert.match(message.html, /<p>Sheetly<\/p>/);
+  assert.equal(message.html.includes("BrainStock"), false);
+  assert.equal(allowPrintedRecipient("person@example.com"), false);
+  let called = false;
+  const refused = await sendPrintedMessage({ ...message, to: "person@example.com" }, { RESEND_API_KEY: "re_test" }, async () => {
+    called = true;
+    return new Response("{}", { status: 200 });
+  });
+  assert.equal(refused, "refused");
+  assert.equal(called, false);
+  const skipped = await sendPrintedMessage(message, {}, async () => new Response("{}", { status: 200 }));
+  assert.equal(skipped, "skipped");
+});
+
+test("a print file is A5 at 300 DPI in sRGB with gaps inside the border", async () => {
+  const layout = printLayout();
+  assert.equal(layout.widthPx, 1749);
+  assert.equal(layout.heightPx, 2481);
+  assert.equal(layout.dpi, 300);
+  assert.equal(layout.cells.length, 4);
+  for (let i = 0; i < layout.cells.length; i += 1) {
+    const cell = layout.cells[i];
+    assert.ok(cell.left >= layout.borderPx);
+    assert.ok(cell.top >= layout.borderPx);
+    assert.ok(cell.left + cell.width <= layout.widthPx - layout.borderPx);
+    assert.ok(cell.top + cell.height <= layout.heightPx - layout.borderPx);
+    for (let j = i + 1; j < layout.cells.length; j += 1) {
+      const other = layout.cells[j];
+      const separated =
+        cell.left + cell.width + layout.gapPx <= other.left ||
+        other.left + other.width + layout.gapPx <= cell.left ||
+        cell.top + cell.height + layout.gapPx <= other.top ||
+        other.top + other.height + layout.gapPx <= cell.top;
+      assert.equal(separated, true);
+    }
+  }
+  const source = await sharp({ create: { width: 40, height: 40, channels: 3, background: "#cc3344" } }).png().toBuffer();
+  const png = await buildPrintSheet(source);
+  const spec = await readPrintSpec(png);
+  assert.equal(spec.width, 1749);
+  assert.equal(spec.height, 2481);
+  assert.equal(spec.dpi, 300);
+  assert.equal(spec.space, "srgb");
+});
+
+test("Printful drafts stay unconfirmed and are deleted, or not sent at all", async () => {
+  const payload = printfulDraftPayload({
+    orderId: "11111111-1111-1111-1111-111111111111",
+    address,
+    fileUrl: "https://example.invalid/printed-test.png",
+  });
+  assert.equal(payload.confirm, false);
+  assert.equal(payload.items[0].variant_id, 12917);
+  const dry = await createDraftAndDelete({ token: "", payload });
+  assert.equal(dry.mode, "dry-run");
+  assert.equal(dry.created, 0);
+  assert.deepEqual(dry.scopes, ["orders"]);
+  const calls = [];
+  const deleted = await createDraftAndDelete({
+    token: "token-value-not-logged",
+    payload,
+    fetchImpl: async (url, init) => {
+      calls.push({ url: String(url), method: init && init.method, body: init && init.body });
+      if (String(url).endsWith("/orders") && init && init.method === "POST") {
+        return new Response(JSON.stringify({ result: { id: 42, status: "draft" } }), { status: 200 });
+      }
+      return new Response("{}", { status: 200 });
+    },
+  });
+  assert.equal(deleted.mode, "deleted");
+  assert.equal(deleted.created, 1);
+  assert.equal(deleted.deleted, 1);
+  assert.equal(calls.some((call) => String(call.url).includes("/confirm")), false);
+  assert.equal(JSON.parse(calls[0].body).confirm, false);
+  const source = readFileSync(new URL("../lib/printed-test/printful.ts", import.meta.url), "utf8");
+  assert.equal(source.includes("/confirm"), false);
+  const flow = readFileSync(new URL("../components/PrintedTestFlow.tsx", import.meta.url), "utf8");
+  assert.equal(flow.includes("/api/generate"), false);
+  assert.equal(flow.includes("fal-ai"), false);
+  assert.equal(flow.includes("fal.subscribe"), false);
+});
+
+test("the order cookie round-trips", () => {
+  const order = createPrintedOrder({ look: "photo", address });
+  const token = sealOrders([order], "test-secret");
+  const opened = openOrders(token, "test-secret");
+  assert.equal(opened && opened[0].id, order.id);
+  assert.equal(openOrders(token, "other-secret"), null);
+});

@@ -1372,6 +1372,65 @@ button.btn.btn-wrap {
   text-underline-offset: 2px;
 }
 
+.printed-test {
+  width: min(100%, 42.5rem);
+  margin-inline: auto;
+  padding-block: var(--space-2xl);
+  text-align: center;
+}
+
+.printed-test :is(p, li, h1, h2, label, legend) {
+  text-align: center;
+}
+
+.printed-test :is(ul, ol) {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.printed-test form,
+.printed-actions,
+.printed-looks {
+  display: grid;
+  gap: 0.75rem;
+  justify-items: center;
+}
+
+.printed-test label {
+  display: grid;
+  gap: 0.35rem;
+  width: min(100%, 24rem);
+}
+
+.printed-frame {
+  width: min(100%, 12rem);
+  height: 12rem;
+  margin-inline: auto;
+  border: 2px solid var(--color-ink);
+  border-radius: 18px;
+  background: var(--color-paper);
+  overflow: hidden;
+}
+
+.printed-frame img,
+.printed-proof {
+  width: min(100%, 16rem);
+  height: 12rem;
+  object-fit: contain;
+  margin-inline: auto;
+}
+
+.printed-looks {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: min(100%, 24rem);
+}
+
+.printed-looks label {
+  width: auto;
+  font-size: var(--text-sm);
+}
+
 .prelaunch-badge {
   display: inline-flex;
   align-items: center;
