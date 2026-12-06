@@ -12,6 +12,7 @@ test("style chips stay the fixed samples, and a picked look previews on the phot
   assert.match(creator, /renderStylePreview/);
   assert.match(creator, /src=\{displaySrc\(browseUrl\(photo\)\)\}/);
   assert.match(creator, /Quick preview, your download is freshly drawn\./);
+  assert.match(creator, /photo\.error && !styling && !photo\.style/);
   assert.doesNotMatch(creator, /className="thumb-sample"/);
   assert.doesNotMatch(creator, /Your photo stays as-is here/);
   assert.doesNotMatch(page, /Dashed lines show the scissors|cut-map|SHEET_CUT_LINE/);

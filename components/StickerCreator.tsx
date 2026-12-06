@@ -929,7 +929,9 @@ export function StickerCreator({
                         </span>
                         <span className="thumb-label">{styleLabel(photo.style) ?? "Original"}</span>
                         {styling ? <span className="thumb-label muted">Styling…</span> : null}
-                        {photo.error && !styling ? <span className="thumb-label alert">Needs a look</span> : null}
+                        {photo.error && !styling && !photo.style ? (
+                          <span className="thumb-label alert">Needs a look</span>
+                        ) : null}
                       </button>
                       <button
                         type="button"

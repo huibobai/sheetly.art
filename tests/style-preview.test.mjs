@@ -115,14 +115,14 @@ test("cartoon posterizes and draws ink, watercolor stays a saturated wash", () =
   assert.ok(washPixels.filter(([r]) => r > 210 && r < 235).length < washPixels.length * 0.5);
 });
 
-test("outline is bold line art with a light tint of the real colour", () => {
+test("outline is bold contour line art with a red fill, not a photo", () => {
   const source = redSubject();
   const image = renderStickerPreview(source.data, source.width, source.height, "outline");
   const pixels = subjectPixels(image);
-  const ink = pixels.filter(([r, g, b]) => r < 50 && g < 50 && b < 50).length;
-  const tint = pixels.filter(([r, g, b]) => r > 170 && r >= g && r >= b);
-  assert.ok(ink > 30);
-  assert.ok(tint.length > pixels.length * 0.35);
+  const ink = pixels.filter(([r, g, b]) => r < 40 && g < 40 && b < 40).length;
+  const tint = pixels.filter(([r, g, b]) => r > 150 && r > g + 12 && r > b + 12);
+  assert.ok(ink > pixels.length * 0.08);
+  assert.ok(tint.length > pixels.length * 0.2);
 });
 
 test("a full-frame photo becomes a rounded sticker instead of an empty cut-out", () => {

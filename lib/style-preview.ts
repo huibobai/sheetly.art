@@ -356,37 +356,92 @@ function writePixel(dst: Uint8ClampedArray, index: number, r: number, g: number,
   dst[index + 3] = 255;
 }
 
+function posterFlat(r: number, g: number, b: number) {
+  const lift = (value: number) => 78 + (value / 255) * 177;
+  const saturated = saturate(lift(r), lift(g), lift(b), 1.8);
+  return [posterize(saturated[0], 6), posterize(saturated[1], 6), posterize(saturated[2], 6)];
+}
+
+/** Drop short ink flecks so a line drawing stays a few strokes, not photo grain. */
+function keepLongStrokes(seed: Uint8Array, width: number, height: number, minimum: number) {
+  const seen = new Uint8Array(seed.length);
+  const kept = new Uint8Array(seed.length);
+  const queue = new Int32Array(seed.length);
+  for (let start = 0; start < seed.length; start += 1) {
+    if (!seed[start] || seen[start]) {
+      continue;
+    }
+    const pixels: number[] = [];
+    let head = 0;
+    let tail = 0;
+    seen[start] = 1;
+    queue[tail] = start;
+    tail += 1;
+    while (head < tail) {
+      const index = queue[head];
+      head += 1;
+      pixels.push(index);
+      const x = index % width;
+      const y = (index / width) | 0;
+      for (let dy = -1; dy <= 1; dy += 1) {
+        for (let dx = -1; dx <= 1; dx += 1) {
+          if (!dx && !dy) {
+            continue;
+          }
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= width || ny >= height) {
+            continue;
+          }
+          const next = ny * width + nx;
+          if (seed[next] && !seen[next]) {
+            seen[next] = 1;
+            queue[tail] = next;
+            tail += 1;
+          }
+        }
+      }
+    }
+    if (pixels.length < minimum) {
+      continue;
+    }
+    for (const index of pixels) {
+      kept[index] = 1;
+    }
+  }
+  return kept;
+}
+
 function paintCartoon(
   src: Uint8ClampedArray,
   dst: Uint8ClampedArray,
   width: number,
   height: number,
   mask: Uint8Array,
-  edges: Uint8Array,
   contour: Float32Array,
 ) {
+  const shortSide = Math.min(width, height);
+  const color = boxBlur(src, width, height, Math.max(3, Math.round(shortSide * 0.024)));
+  const form = boxBlur(src, width, height, Math.max(4, Math.round(shortSide * 0.032)));
+  const edges = sobel(luminance(form, width, height), width, height);
   const inkSeed = new Uint8Array(width * height);
   for (let index = 0; index < inkSeed.length; index += 1) {
-    if (mask[index] && (edges[index] ?? 0) > 58) {
+    if (mask[index] && (edges[index] ?? 0) > 72) {
       inkSeed[index] = 1;
     }
   }
-  const ink = chamfer(inkSeed, width, height);
+  const ink = chamfer(keepLongStrokes(inkSeed, width, height, Math.max(18, Math.round(shortSide * 0.35))), width, height);
+  const stroke = Math.max(1.6, shortSide * 0.004);
+  const ring = Math.max(3.4, shortSide * 0.012);
   for (let pixel = 0; pixel < mask.length; pixel += 1) {
     if (!mask[pixel]) {
       continue;
     }
     const index = pixel * 4;
-    let r = src[index] ?? 0;
-    let g = src[index + 1] ?? 0;
-    let b = src[index + 2] ?? 0;
-    [r, g, b] = saturate(r, g, b, 1.62);
-    r = posterize(r, 5);
-    g = posterize(g, 5);
-    b = posterize(b, 5);
-    const line = ink[pixel] <= 1.7 || ((contour[pixel] ?? INF) > 0 && (contour[pixel] ?? INF) <= 2.8);
+    const [r, g, b] = posterFlat(color[index] ?? 0, color[index + 1] ?? 0, color[index + 2] ?? 0);
+    const line = ink[pixel] <= stroke || ((contour[pixel] ?? INF) > 0 && (contour[pixel] ?? INF) <= ring);
     if (line) {
-      writePixel(dst, index, 16, 16, 18);
+      writePixel(dst, index, 18, 16, 20);
       continue;
     }
     writePixel(dst, index, r, g, b);
@@ -401,28 +456,40 @@ function paintOutline(
   mask: Uint8Array,
   contour: Float32Array,
 ) {
-  const traced = boxBlur(src, width, height, 1);
-  const edges = sobel(luminance(traced, width, height), width, height);
+  const shortSide = Math.min(width, height);
+  const form = boxBlur(src, width, height, Math.max(6, Math.round(shortSide * 0.05)));
+  const detail = boxBlur(src, width, height, Math.max(2, Math.round(shortSide * 0.012)));
+  const edges = sobel(luminance(detail, width, height), width, height);
   const inkSeed = new Uint8Array(width * height);
+  let subject = 0;
   for (let index = 0; index < inkSeed.length; index += 1) {
-    if (mask[index] && (edges[index] ?? 0) > 40) {
+    if (mask[index]) {
+      subject += 1;
+    }
+    if (mask[index] && (edges[index] ?? 0) > 64) {
       inkSeed[index] = 1;
     }
   }
-  const ink = chamfer(inkSeed, width, height);
+  const ink = chamfer(
+    keepLongStrokes(inkSeed, width, height, Math.max(36, Math.round(subject * 0.006))),
+    width,
+    height,
+  );
+  const stroke = Math.min(3.2, Math.max(1.7, shortSide * 0.006));
+  const ring = Math.min(8, Math.max(3.2, shortSide * 0.02));
   for (let pixel = 0; pixel < mask.length; pixel += 1) {
     if (!mask[pixel]) {
       continue;
     }
     const index = pixel * 4;
-    const line = ink[pixel] <= 2.1 || ((contour[pixel] ?? INF) > 0 && (contour[pixel] ?? INF) <= 4.2);
+    const line = ink[pixel] <= stroke || ((contour[pixel] ?? INF) > 0 && (contour[pixel] ?? INF) <= ring);
     if (line) {
-      writePixel(dst, index, 16, 14, 18);
+      writePixel(dst, index, 12, 10, 14);
       continue;
     }
-    const r = (src[index] ?? 0) * 0.22 + 214;
-    const g = (src[index + 1] ?? 0) * 0.22 + 214;
-    const b = (src[index + 2] ?? 0) * 0.22 + 214;
+    const r = (form[index] ?? 0) * 0.62 + 86;
+    const g = (form[index + 1] ?? 0) * 0.62 + 86;
+    const b = (form[index + 2] ?? 0) * 0.62 + 86;
     writePixel(dst, index, r, g, b);
   }
 }
@@ -438,9 +505,9 @@ function paintWatercolor(
   contour: Float32Array,
 ) {
   const shortSide = Math.min(width, height);
-  const tight = boxBlur(src, width, height, Math.max(3, shortSide * 0.022));
-  const wide = boxBlur(src, width, height, Math.max(6, shortSide * 0.05));
-  const cell = Math.max(14, Math.round(shortSide / 11));
+  const tight = boxBlur(src, width, height, Math.max(4, shortSide * 0.03));
+  const wide = boxBlur(src, width, height, Math.max(7, shortSide * 0.055));
+  const cell = Math.max(16, Math.round(shortSide / 9));
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
       const pixel = y * width + x;
@@ -453,29 +520,29 @@ function paintWatercolor(
       const srcR = src[index] ?? 0;
       const srcG = src[index + 1] ?? 0;
       const srcB = src[index + 2] ?? 0;
-      const mix = bled ? 0.05 : 0.28;
+      const mix = bled ? 0.06 : 0.34;
       let r = (wash[index] ?? 0) * (1 - mix) + srcR * mix;
       let g = (wash[index + 1] ?? 0) * (1 - mix) + srcG * mix;
       let b = (wash[index + 2] ?? 0) * (1 - mix) + srcB * mix;
-      [r, g, b] = saturate(r, g, b, 1.48);
-      const pigment = valueNoise(x, y, cell) - 0.5;
-      r += pigment * 46;
-      g += pigment * 34;
-      b += pigment * 22;
-      const hue = valueNoise(x + 19, y + 7, cell * 1.5) - 0.5;
-      r += hue * 18;
-      b -= hue * 14;
-      r = posterize(r, 7);
-      g = posterize(g, 7);
-      b = posterize(b, 7);
-      const grain = 0.82 + hash2(x, y) * 0.22;
-      const fiber = 0.94 + hash2(x * 3 + 1, y * 5 + 2) * 0.1;
-      r = r * grain * fiber + 236 * (1 - grain) * 0.18;
-      g = g * grain * fiber + 226 * (1 - grain) * 0.18;
-      b = b * grain * fiber + 206 * (1 - grain) * 0.18;
+      const lum = luminanceOf(clampByte(r), clampByte(g), clampByte(b));
+      if (lum < 48) {
+        const open = (48 - lum) * 0.45;
+        r += open;
+        g += open;
+        b += open;
+      }
+      [r, g, b] = saturate(r, g, b, 1.32);
+      const pigment = (valueNoise(x, y, cell) - 0.5) * 16;
+      r += pigment;
+      g += pigment;
+      b += pigment;
+      const grain = 0.9 + hash2(x, y) * 0.16;
+      r *= grain;
+      g *= grain;
+      b *= grain;
       const edge = edges[pixel] ?? 0;
-      if (!bled && edge > 48) {
-        const ink = Math.min(0.4, (edge - 48) / 240);
+      if (!bled && edge > 110) {
+        const ink = Math.min(0.18, (edge - 110) / 500);
         r *= 1 - ink;
         g *= 1 - ink;
         b *= 1 - ink;
@@ -732,6 +799,55 @@ function paintClay(
   }
 }
 
+/** Continue the subject's own colour past the cut-out so a blur does not import the backdrop. */
+function extendSubject(src: Uint8ClampedArray, mask: Uint8Array, width: number, height: number, radius: number) {
+  const out = new Uint8ClampedArray(src);
+  let filled = mask.slice();
+  for (let pass = 0; pass < radius; pass += 1) {
+    const next = filled.slice();
+    let grew = false;
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const index = y * width + x;
+        if (filled[index]) {
+          continue;
+        }
+        let source = -1;
+        for (let dy = -1; dy <= 1 && source < 0; dy += 1) {
+          for (let dx = -1; dx <= 1; dx += 1) {
+            const nx = x + dx;
+            const ny = y + dy;
+            if (nx < 0 || ny < 0 || nx >= width || ny >= height) {
+              continue;
+            }
+            const neighbor = ny * width + nx;
+            if (filled[neighbor]) {
+              source = neighbor;
+              break;
+            }
+          }
+        }
+        if (source < 0) {
+          continue;
+        }
+        const from = source * 4;
+        const to = index * 4;
+        out[to] = out[from] ?? 0;
+        out[to + 1] = out[from + 1] ?? 0;
+        out[to + 2] = out[from + 2] ?? 0;
+        out[to + 3] = 255;
+        next[index] = 1;
+        grew = true;
+      }
+    }
+    filled = next;
+    if (!grew) {
+      break;
+    }
+  }
+  return out;
+}
+
 function outsideSeed(mask: Uint8Array) {
   const outside = new Uint8Array(mask.length);
   for (let index = 0; index < mask.length; index += 1) {
@@ -748,19 +864,20 @@ function paintStyle(
   mask: Uint8Array,
 ) {
   const dst = new Uint8ClampedArray(src.length);
+  const field = extendSubject(src, mask, width, height, Math.max(8, Math.round(Math.min(width, height) * 0.08)));
   const soften = Math.max(2, Math.round(Math.min(width, height) * 0.006));
-  const flat = boxBlur(src, width, height, soften);
+  const flat = boxBlur(field, width, height, soften);
   const lum = luminance(flat, width, height);
   const edges = sobel(lum, width, height);
   const contour = chamfer(outsideSeed(mask), width, height);
   const bleed = style === "watercolor" ? Math.max(3, Math.round(Math.min(width, height) * 0.012)) : 0;
   const paintMask = bleed > 0 ? dilate(mask, width, height, bleed) : mask;
   if (style === "cartoon") {
-    paintCartoon(flat, dst, width, height, paintMask, edges, contour);
+    paintCartoon(field, dst, width, height, paintMask, contour);
   } else if (style === "outline") {
-    paintOutline(src, dst, width, height, paintMask, contour);
+    paintOutline(field, dst, width, height, paintMask, contour);
   } else if (style === "watercolor") {
-    paintWatercolor(src, dst, width, height, mask, paintMask, edges, contour);
+    paintWatercolor(field, dst, width, height, mask, paintMask, edges, contour);
   } else if (style === "kawaii") {
     paintKawaii(flat, dst, width, height, paintMask, contour);
   } else if (style === "pixel-art") {
