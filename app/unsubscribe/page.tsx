@@ -24,7 +24,7 @@ export default function UnsubscribePage({
   searchParams: Promise<{ e?: string | string[]; t?: string | string[] }>;
 }) {
   return (
-    <Suspense fallback={<p className="muted container">Updating your email…</p>}>
+    <Suspense fallback={<p className="muted container footer-page">Updating your email…</p>}>
       <UnsubscribeResult searchParams={searchParams} />
     </Suspense>
   );

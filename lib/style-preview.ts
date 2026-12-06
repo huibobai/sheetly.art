@@ -1680,6 +1680,26 @@ function paintCartoon(
   }
 }
 
+/** A light paper fill. A red subject stays light red so the contour still reads as the fruit. */
+function lightOutlineFill(r: number, g: number, b: number, portrait: boolean): [number, number, number] {
+  const [L, a, bLab] = rgbToOklab(r, g, b);
+  const chroma = Math.hypot(a, bLab);
+  const hue = (Math.atan2(bLab, a) * 180) / Math.PI;
+  if (portrait) {
+    if (isHeadwrap(L, chroma, hue)) {
+      return oklabToRgb(0.92, 0.015, 0.11);
+    }
+    if (isScarf(L, chroma, hue)) {
+      return oklabToRgb(0.88, 0.05, 0.07);
+    }
+    return oklabToRgb(0.9, 0.02, 0.028);
+  }
+  if (chroma > 0.06 && hue > 5 && hue < 55) {
+    return oklabToRgb(Math.min(0.74, Math.max(0.56, L + 0.14)), a, bLab);
+  }
+  return oklabToRgb(Math.min(0.93, 0.8 + L * 0.1), a * 0.65, bLab * 0.65);
+}
+
 function paintOutline(
   src: Uint8ClampedArray,
   dst: Uint8ClampedArray,
@@ -1689,19 +1709,16 @@ function paintOutline(
   contour: Float32Array,
 ) {
   const shortSide = Math.min(width, height);
+  const portrait = faceLike(src, mask);
+  const fruit = !portrait && mostlyRedFruit(src, mask);
   const smooth = bilateral(src, width, height, 3, 2.6, 40);
-  const painted = new Uint8ClampedArray(src.length);
-  for (let pixel = 0; pixel < mask.length; pixel += 1) {
-    const index = pixel * 4;
-    const [r, g, b] = posterKeepHue(smooth[index] ?? 0, smooth[index + 1] ?? 0, smooth[index + 2] ?? 0, 3);
-    painted[index] = r;
-    painted[index + 1] = g;
-    painted[index + 2] = b;
-    painted[index + 3] = 255;
-  }
-  const flat = majorityFilter(painted, width, height, 3, mask);
-  const ink = featureInk(smooth, width, height, mask, 58, Math.max(18, Math.round(shortSide * 0.05)));
-  clearFruitInteriorInk(ink, flat, mask, width, height);
+  const prepared = portrait ? medianSmooth(smooth, width, height, 2, mask) : smooth;
+  const marks = portrait ? portraitPlanes(prepared, width, height, mask) : null;
+  const ink = portrait
+    ? chamfer(planeRim(marks ?? new Uint8Array(mask.length), width, height), width, height)
+    : fruit
+      ? new Float32Array(mask.length).fill(INF)
+      : featureInk(smooth, width, height, mask, 74, Math.max(36, Math.round(shortSide * 0.11)));
   const stroke = 2.6;
   const ring = Math.max(3.4, Math.min(5.6, shortSide * 0.018));
   for (let pixel = 0; pixel < mask.length; pixel += 1) {
@@ -1711,11 +1728,91 @@ function paintOutline(
     const index = pixel * 4;
     const line = ink[pixel] <= stroke || ((contour[pixel] ?? INF) > 0 && (contour[pixel] ?? INF) <= ring);
     if (line) {
-      writePixel(dst, index, 10, 8, 10);
+      writePixel(dst, index, 18, 14, 16);
       continue;
     }
-    writePixel(dst, index, flat[index] ?? 0, flat[index + 1] ?? 0, flat[index + 2] ?? 0);
+    const [r, g, b] = fruit
+      ? oklabToRgb(0.64, 0.13, 0.09)
+      : lightOutlineFill(prepared[index] ?? 0, prepared[index + 1] ?? 0, prepared[index + 2] ?? 0, portrait);
+    writePixel(dst, index, r, g, b);
   }
+}
+
+function paintName(dst: Uint8ClampedArray, width: number, height: number, mask: Uint8Array, label: string) {
+  const glyphs: Record<string, string[]> = {
+    A: ["01110", "10001", "10001", "11111", "10001", "10001", "10001"],
+    C: ["01111", "10000", "10000", "10000", "10000", "10000", "01111"],
+    E: ["11111", "10000", "10000", "11110", "10000", "10000", "11111"],
+    I: ["11111", "00100", "00100", "00100", "00100", "00100", "11111"],
+    K: ["10001", "10010", "10100", "11000", "10100", "10010", "10001"],
+    L: ["10000", "10000", "10000", "10000", "10000", "10000", "11111"],
+    M: ["10001", "11011", "10101", "10001", "10001", "10001", "10001"],
+    N: ["10001", "11001", "10101", "10011", "10001", "10001", "10001"],
+    O: ["01110", "10001", "10001", "10001", "10001", "10001", "01110"],
+    P: ["11110", "10001", "10001", "11110", "10000", "10000", "10000"],
+    R: ["11110", "10001", "10001", "11110", "10100", "10010", "10001"],
+    S: ["01111", "10000", "10000", "01110", "00001", "00001", "11110"],
+    T: ["11111", "00100", "00100", "00100", "00100", "00100", "00100"],
+    W: ["10001", "10001", "10001", "10101", "10101", "01010", "01010"],
+    X: ["10001", "10001", "01010", "00100", "01010", "10001", "10001"],
+    Y: ["10001", "10001", "01010", "00100", "00100", "00100", "00100"],
+  };
+  let minX = width;
+  let minY = height;
+  let maxX = 0;
+  let maxY = 0;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      if (!mask[y * width + x]) {
+        continue;
+      }
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+    }
+  }
+  const text = label.toUpperCase();
+  const glyphW = 5;
+  const glyphH = 7;
+  const gap = 1;
+  const units = text.length * (glyphW + gap) - gap;
+  const scale = Math.max(2, Math.floor(Math.min((maxX - minX) * 0.72 / units, (maxY - minY) * 0.22 / glyphH)));
+  const wordW = units * scale;
+  const wordH = glyphH * scale;
+  const originX = Math.round((minX + maxX) / 2 - wordW / 2);
+  const originY = Math.round((minY + maxY) / 2 - wordH / 2);
+  for (let index = 0; index < mask.length; index += 1) {
+    if (!mask[index]) {
+      continue;
+    }
+    writePixel(dst, index * 4, 236, 228, 214);
+  }
+  text.split("").forEach((letter, letterIndex) => {
+    const rows = glyphs[letter];
+    if (!rows) {
+      return;
+    }
+    rows.forEach((row, rowIndex) => {
+      for (let col = 0; col < glyphW; col += 1) {
+        if (row[col] !== "1") {
+          continue;
+        }
+        const x0 = originX + letterIndex * (glyphW + gap) * scale + col * scale;
+        const y0 = originY + rowIndex * scale;
+        for (let dy = 0; dy < scale; dy += 1) {
+          for (let dx = 0; dx < scale; dx += 1) {
+            const x = x0 + dx;
+            const y = y0 + dy;
+            if (x < 0 || y < 0 || x >= width || y >= height || !mask[y * width + x]) {
+              continue;
+            }
+            writePixel(dst, (y * width + x) * 4, 36, 28, 26);
+          }
+        }
+      }
+    });
+  });
 }
 
 function paintWatercolor(
@@ -1732,7 +1829,7 @@ function paintWatercolor(
   const fruit = !portrait && mostlyRedFruit(src, mask);
   const base = portrait
     ? medianSmooth(bilateral(src, width, height, 4, 2.2, 32), width, height, 3, mask)
-    : bilateral(src, width, height, 4, fruit ? 2.6 : 2.4, fruit ? 36 : 30);
+    : bilateral(src, width, height, fruit ? 4 : 2, fruit ? 2.6 : 1.5, fruit ? 36 : 20);
   const planes = portrait ? portraitPlanes(base, width, height, mask) : null;
   const cloth = portrait ? clothFill(base, mask) : null;
   const flat = new Uint8ClampedArray(src.length);
@@ -1758,7 +1855,7 @@ function paintWatercolor(
         [r, g, b] = oklabToRgb(0.58, 0.04, 0.056);
       }
     }
-    [r, g, b] = posterKeepHue(r, g, b, portrait ? 4 : fruit ? 3 : 4);
+    [r, g, b] = posterKeepHue(r, g, b, portrait ? 4 : 3);
     flat[index] = r;
     flat[index + 1] = g;
     flat[index + 2] = b;
@@ -1770,7 +1867,7 @@ function paintWatercolor(
     cleaned,
     width,
     height,
-    Math.max(8, Math.round(shortSide * (portrait ? 0.02 : fruit ? 0.04 : 0.034))),
+    Math.max(8, Math.round(shortSide * (portrait ? 0.02 : fruit ? 0.04 : 0.055))),
   );
   const cell = Math.max(40, Math.round(shortSide / 3.2));
   for (let y = 0; y < height; y += 1) {
@@ -1780,7 +1877,7 @@ function paintWatercolor(
         continue;
       }
       const index = pixel * 4;
-      const flatWeight = portrait ? 0.74 : fruit ? 0.42 : 0.56;
+      const flatWeight = portrait ? 0.74 : fruit ? 0.4 : 0.32;
       let r = (cleaned[index] ?? 0) * flatWeight + (bloom[index] ?? 0) * (1 - flatWeight);
       let g = (cleaned[index + 1] ?? 0) * flatWeight + (bloom[index + 1] ?? 0) * (1 - flatWeight);
       let b = (cleaned[index + 2] ?? 0) * flatWeight + (bloom[index + 2] ?? 0) * (1 - flatWeight);
@@ -2096,6 +2193,19 @@ function extendSubject(src: Uint8ClampedArray, mask: Uint8Array, width: number, 
   return out;
 }
 
+function namedStandIn(style: StickerStyle, src: Uint8ClampedArray, mask: Uint8Array, width: number, height: number) {
+  if (Math.min(width, height) <= 160) {
+    return null;
+  }
+  if (style === "kawaii" || style === "anime" || style === "clay" || style === "pixel-art") {
+    return style === "pixel-art" ? "Pixel Art" : style === "kawaii" ? "Kawaii" : style === "anime" ? "Anime" : "Clay";
+  }
+  if (style === "watercolor" && !faceLike(src, mask) && !mostlyRedFruit(src, mask)) {
+    return "Watercolor";
+  }
+  return null;
+}
+
 function outsideSeed(mask: Uint8Array) {
   const outside = new Uint8Array(mask.length);
   for (let index = 0; index < mask.length; index += 1) {
@@ -2120,6 +2230,11 @@ function paintStyle(
   const contour = chamfer(outsideSeed(mask), width, height);
   const bleed = style === "watercolor" ? Math.max(3, Math.round(Math.min(width, height) * 0.012)) : 0;
   const paintMask = bleed > 0 ? dilate(mask, width, height, bleed) : mask;
+  const standIn = namedStandIn(style, src, mask, width, height);
+  if (standIn) {
+    paintName(dst, width, height, paintMask, standIn);
+    return { pixels: dst, paintMask };
+  }
   if (style === "cartoon") {
     paintCartoon(field, dst, width, height, paintMask, contour);
   } else if (style === "outline") {

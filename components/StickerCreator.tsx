@@ -109,7 +109,7 @@ function lookChoices(
       name: STYLE_LABELS[id],
       image: previews?.[id] ?? `/styles/${id}.webp`,
     })),
-    { id: "photo", name: "Original", image: photoUrl ?? "/styles/photo.webp" },
+    { id: "photo", name: "Original", image: photoUrl ?? "/styles/original.svg" },
   ];
 }
 
@@ -911,9 +911,7 @@ export function StickerCreator({
                 adderRef.current?.addFiles(files);
               }}
             >
-              <h2>
-                <span>1</span> Your photos
-              </h2>
+              <h2>Your photos</h2>
               <p className="muted">One photo or a bunch. Tap one, then pick its look.</p>
               <ul className="live-photos">
                 {photos.map((photo, index) => {
@@ -1059,16 +1057,6 @@ export function StickerCreator({
           </div>
         ) : null}
       </div>
-
-      {photos.length === 0 ? (
-        <div className="sheet-caption">
-          <h2>
-            <span>1</span> Your photos
-          </h2>
-          <p>One photo or a bunch. Tap one, then pick its look.</p>
-          <p>Drop a photo on the sheet. JPG, PNG, or WEBP.</p>
-        </div>
-      ) : null}
 
       {photos.length > 0 ? (
         <StickerSheet

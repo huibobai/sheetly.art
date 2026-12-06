@@ -56,7 +56,7 @@ export function LegalDocument({
   children: ReactNode;
 }) {
   return (
-    <div className="container legal-shell">
+    <div className="container legal-shell footer-page">
       <article className="panel stack-lg legal-doc">
         <h1 className="legal-title">{title}</h1>
         <p className="legal-lede">{lede}</p>

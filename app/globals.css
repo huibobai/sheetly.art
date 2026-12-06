@@ -1290,7 +1290,7 @@ button.btn.btn-wrap {
 }
 
 .legal-doc {
-  width: min(100%, 46rem);
+  width: min(100%, 42.5rem);
   margin-inline: auto;
 }
 
@@ -1312,9 +1312,48 @@ button.btn.btn-wrap {
 }
 
 .legal-body {
-  text-align: left;
+  text-align: center;
   font-size: var(--text-sm);
   line-height: 1.5;
+}
+
+.legal-body :is(p, li, dt, dd, h2) {
+  text-align: center;
+}
+
+.legal-body :is(ul, ol) {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.footer-page {
+  width: min(100%, 42.5rem);
+  margin-inline: auto;
+  text-align: center;
+}
+
+.footer-page :is(p, li, dt, dd, h1, h2, label, .lead) {
+  text-align: center;
+}
+
+.footer-page :is(ul, ol) {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.legal-shell.footer-page {
+  width: min(100%, calc(42.5rem + 2 * var(--gutter)));
+}
+
+.footer-page .consent-row {
+  justify-content: center;
+  text-align: center;
+}
+
+.footer-page input[type="email"] {
+  text-align: center;
 }
 
 .legal-links {

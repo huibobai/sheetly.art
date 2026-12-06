@@ -12,5 +12,9 @@ export const metadata: Metadata = {
 };
 
 export default function WaitlistPage() {
-  return <OpeningSoon source="waitlist" heading="h1" />;
+  return (
+    <div className="footer-page">
+      <OpeningSoon source="waitlist" heading="h1" />
+    </div>
+  );
 }
