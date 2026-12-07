@@ -4,7 +4,8 @@ import sharp from "sharp";
 import { test } from "node:test";
 import { parseUsAddress } from "../lib/printed-test/address.ts";
 import { printedDatabaseBlocked, printedTestEnabled } from "../lib/printed-test/gate.ts";
-import { allowPrintedRecipient, printedMessage, sendPrintedMessage } from "../lib/printed-test/email.ts";
+import { allowPrintedRecipient, deliverPrintedMessage, printedMessage, sendPrintedMessage } from "../lib/printed-test/email.ts";
+import { resendOrderMails } from "../lib/printed-test/resend-emails.ts";
 import { approveForReview, createPrintedOrder, markPaid, maySubmitForFulfilment, proofStep } from "../lib/printed-test/order.ts";
 import { assessPrintedPayPalOrder, printedCheckoutBody, printedPaypalCredentials } from "../lib/printed-test/paypal.ts";
 import { buildPrintSheet, buildStickerPng, printLayout, readPrintSpec } from "../lib/printed-test/print-file.ts";
@@ -150,7 +151,7 @@ test("launch order mail stays locked to the test inbox and names the order", asy
     assert.match(message.subject, /^Sheetly test: /);
     assert.match(message.text, new RegExp(`Order ${orderId}`));
     assert.match(message.text, /A5 sticker sheet, \$19\.99 shipped, US\./);
-    assert.match(message.text, /Questions\? hello@sheetly\.art/);
+    assert.match(message.text, /Questions\? contact@sheetly\.art/);
     assert.match(message.text, /We do not take physical returns/);
     assert.match(message.text, /21 days of delivery/);
     assert.match(message.text, /print provider accepts the claim/);
@@ -162,9 +163,138 @@ test("launch order mail stays locked to the test inbox and names the order", asy
   }
   const old = printedMessage("paid", orderId, {});
   assert.match(old.text, /The sandbox payment for the printed sheet test was received/);
-  assert.equal(old.text.includes("hello@sheetly.art"), false);
+  assert.equal(old.text.includes("contact@sheetly.art"), false);
   const production = printedMessage("paid", orderId, { SHEETLY_PRINTED_TEST: "1", VERCEL_ENV: "production" });
   assert.match(production.text, /The sandbox payment for the printed sheet test was received/);
+});
+
+test("the resend route stays closed in production and only writes the test inbox", async () => {
+  const orderId = "6999e155-1362-4875-aeac-a432c40ee709";
+  const preview = { SHEETLY_PRINTED_TEST: "1", VERCEL_ENV: "preview", RESEND_API_KEY: "re_secret_value", NEXT_PUBLIC_SITE_URL: "https://preview.example" };
+  let called = 0;
+  const closed = await resendOrderMails({
+    orderId,
+    orders: [],
+    env: { SHEETLY_PRINTED_TEST: "1", VERCEL_ENV: "production", RESEND_API_KEY: "re_secret_value" },
+    fetchImpl: async () => {
+      called += 1;
+      return new Response("{}", { status: 200 });
+    },
+    now: 1,
+  });
+  assert.equal(closed.status, 404);
+  const off = await resendOrderMails({
+    orderId,
+    orders: [],
+    env: {},
+    fetchImpl: async () => {
+      called += 1;
+      return new Response("{}", { status: 200 });
+    },
+    now: 2,
+  });
+  assert.equal(off.status, 404);
+  assert.equal(called, 0);
+  const other = createPrintedOrder({ look: "photo", address });
+  const missing = await resendOrderMails({
+    orderId,
+    orders: [other],
+    env: preview,
+    fetchImpl: async () => {
+      called += 1;
+      return new Response("{}", { status: 200 });
+    },
+    now: 3,
+  });
+  assert.equal(missing.status, 400);
+  assert.equal(called, 0);
+  const recipients = [];
+  const sent = await resendOrderMails({
+    orderId,
+    orders: [],
+    env: preview,
+    fetchImpl: async (_url, init) => {
+      const body = JSON.parse(init.body);
+      recipients.push(body.to[0]);
+      return new Response(JSON.stringify({ id: "email_123" }), { status: 200 });
+    },
+    now: 10_000,
+  });
+  assert.equal(sent.status, 200);
+  assert.equal(sent.body.mails.length, 4);
+  assert.deepEqual(recipients, ["delivered@resend.dev", "delivered@resend.dev", "delivered@resend.dev", "delivered@resend.dev"]);
+  assert.deepEqual(
+    sent.body.mails.map((mail) => mail.kind),
+    ["payment", "proof_ready", "approved", "in_review"],
+  );
+  const again = await resendOrderMails({
+    orderId,
+    orders: [],
+    env: preview,
+    fetchImpl: async () => {
+      called += 1;
+      return new Response("{}", { status: 200 });
+    },
+    now: 10_000 + 1_000,
+  });
+  assert.equal(again.status, 429);
+  assert.equal(called, 0);
+  const owned = createPrintedOrder({ look: "photo", address });
+  const ownedSend = await resendOrderMails({
+    orderId: owned.id,
+    orders: [owned],
+    env: preview,
+    fetchImpl: async () => new Response(JSON.stringify({ id: "email_owned" }), { status: 200 }),
+    now: 80_000,
+  });
+  assert.equal(ownedSend.status, 200);
+  assert.equal(ownedSend.body.mails.length, 4);
+  assert.equal(ownedSend.body.mails.every((mail) => mail.resendId === "email_owned"), true);
+  const unread = await resendOrderMails({
+    orderId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    orders: null,
+    env: preview,
+    fetchImpl: async () => new Response(JSON.stringify({ id: "email_unread" }), { status: 200 }),
+    now: 90_000,
+  });
+  assert.equal(unread.status, 200);
+  assert.equal(unread.body.mails.length, 4);
+  const message = printedMessage("paid", orderId, preview);
+  const logs = [];
+  const original = console.error;
+  console.error = (...args) => {
+    logs.push(args);
+  };
+  try {
+    const failed = await deliverPrintedMessage({ ...message, to: "person@example.com" }, orderId, preview, async () => {
+      throw new Error("should not send");
+    });
+    assert.equal(failed.result, "refused");
+    const logged = await deliverPrintedMessage(message, orderId, preview, async () => {
+      return new Response(JSON.stringify({ name: "validation_error", message: "The recipient is not allowed." }), { status: 422 });
+    });
+    assert.equal(logged.ok, false);
+    assert.equal(logged.errorName, "validation_error");
+    assert.equal(logged.status, 422);
+  } finally {
+    console.error = original;
+  }
+  const line = JSON.stringify(logs);
+  assert.match(line, /6999e155-1362-4875-aeac-a432c40ee709/);
+  assert.match(line, /payment/);
+  assert.match(line, /422/);
+  assert.match(line, /validation_error/);
+  assert.equal(line.includes("re_secret_value"), false);
+  assert.equal(line.includes("authorization"), false);
+  const source = readFileSync(new URL("../app/api/printed-test/resend-emails/route.ts", import.meta.url), "utf8");
+  const helper = readFileSync(new URL("../lib/printed-test/resend-emails.ts", import.meta.url), "utf8");
+  for (const file of [source, helper]) {
+    assert.equal(file.includes("@fal-ai"), false);
+    assert.equal(file.includes("fal.media"), false);
+    assert.equal(file.includes("runStyledProof"), false);
+    assert.equal(file.includes("printful"), false);
+    assert.equal(file.includes("paypal"), false);
+  }
 });
 
 test("order mail goes only to the Resend test inbox and the footer is the site title", async () => {

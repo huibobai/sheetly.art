@@ -46,8 +46,8 @@ export async function POST(request: Request) {
     if (!saved) {
       return json({ error: "That proof could not be updated." }, 503);
     }
-    await sendPrintedMessage(printedMessage("approved", next.id), env);
-    await sendPrintedMessage(printedMessage("in_review", next.id), env);
+    await sendPrintedMessage(printedMessage("approved", next.id, env), env, fetch, next.id);
+    await sendPrintedMessage(printedMessage("in_review", next.id, env), env, fetch, next.id);
     return json({ ok: true, status: next.status }, 200);
   }
 
@@ -94,7 +94,7 @@ export async function POST(request: Request) {
   if (!saved) {
     return json({ error: "That proof could not be updated." }, 503);
   }
-  await sendPrintedMessage(printedMessage("proof_ready", next.id), env);
+  await sendPrintedMessage(printedMessage("proof_ready", next.id, env), env, fetch, next.id);
   return json(
     {
       ok: true,

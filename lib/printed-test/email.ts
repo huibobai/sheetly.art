@@ -75,7 +75,7 @@ function launchText(kind: PrintedMailKind, orderId: string, href: string) {
     "",
     `Your order: ${href}`,
     "",
-    "Questions? hello@sheetly.art",
+    "Questions? contact@sheetly.art",
     "",
     RETURNS_LINE,
     "",
@@ -115,17 +115,65 @@ export function printedMessage(kind: PrintedMailKind, orderId: string, env: Env 
   };
 }
 
-export async function sendPrintedMessage(
+export type PrintedMailResult = {
+  ok: boolean;
+  status: number | null;
+  resendId: string | null;
+  errorName: string | null;
+  errorMessage: string | null;
+  result: "sent" | "skipped" | "refused";
+};
+
+const MAIL_LOG_KIND: Record<PrintedMailKind, string> = {
+  paid: "payment",
+  proof_ready: "proof_ready",
+  approved: "approved",
+  in_review: "in_review",
+  shipped: "shipped",
+};
+
+function resendErrorFields(body: unknown): { errorName: string | null; errorMessage: string | null } {
+  if (!body || typeof body !== "object") {
+    return { errorName: null, errorMessage: null };
+  }
+  const record = body as { name?: unknown; message?: unknown; error?: { name?: unknown; message?: unknown } };
+  const name = typeof record.name === "string" ? record.name : record.error?.name;
+  const message = typeof record.message === "string" ? record.message : record.error?.message;
+  return {
+    errorName: typeof name === "string" ? name.slice(0, 80) : null,
+    errorMessage: typeof message === "string" ? message.slice(0, 200) : null,
+  };
+}
+
+function logField(value: string | null): string {
+  if (!value) {
+    return "";
+  }
+  return value
+    .replace(/\s+/g, " ")
+    .replace(/re_[A-Za-z0-9_-]+/g, "[redacted]")
+    .replace(/bearer\s+\S+/gi, "[redacted]")
+    .slice(0, 200);
+}
+
+function logSendFailure(orderId: string, kind: PrintedMailKind, status: number | null, errorName: string | null, errorMessage: string | null) {
+  console.error(
+    `printed-test email failed order=${orderId} mail=${MAIL_LOG_KIND[kind]} status=${status ?? ""} errorName=${logField(errorName)} errorMessage=${logField(errorMessage)}`,
+  );
+}
+
+export async function deliverPrintedMessage(
   message: PrintedMessage,
+  orderId: string,
   env: Env,
   fetchImpl: typeof fetch = fetch,
-): Promise<"sent" | "skipped" | "refused"> {
+): Promise<PrintedMailResult> {
   if (!allowPrintedRecipient(message.to)) {
-    return "refused";
+    return { ok: false, status: null, resendId: null, errorName: null, errorMessage: null, result: "refused" };
   }
   const key = env.RESEND_API_KEY?.trim();
   if (!key) {
-    return "skipped";
+    return { ok: false, status: null, resendId: null, errorName: null, errorMessage: null, result: "skipped" };
   }
   const from = env.RESEND_FROM?.trim() || "Sheetly <hello@send.sheetly.art>";
   const base = (env.RESEND_API_URL?.trim() || "https://api.resend.com").replace(/\/$/, "");
@@ -145,13 +193,31 @@ export async function sendPrintedMessage(
         text: message.text,
       }),
     });
-    if (!response.ok) {
-      console.error("printed-test: email send failed", response.status);
-      return "skipped";
+    let parsed: unknown = null;
+    try {
+      parsed = await response.json();
+    } catch {
+      parsed = null;
     }
-    return "sent";
+    if (!response.ok) {
+      const errors = resendErrorFields(parsed);
+      logSendFailure(orderId, message.kind, response.status, errors.errorName, errors.errorMessage);
+      return { ok: false, status: response.status, resendId: null, ...errors, result: "skipped" };
+    }
+    const resendId = parsed && typeof parsed === "object" && typeof (parsed as { id?: unknown }).id === "string" ? (parsed as { id: string }).id : null;
+    return { ok: true, status: response.status, resendId, errorName: null, errorMessage: null, result: "sent" };
   } catch {
-    console.error("printed-test: email send failed");
-    return "skipped";
+    logSendFailure(orderId, message.kind, null, null, null);
+    return { ok: false, status: null, resendId: null, errorName: null, errorMessage: null, result: "skipped" };
   }
+}
+
+export async function sendPrintedMessage(
+  message: PrintedMessage,
+  env: Env,
+  fetchImpl: typeof fetch = fetch,
+  orderId = "",
+): Promise<"sent" | "skipped" | "refused"> {
+  const delivered = await deliverPrintedMessage(message, orderId, env, fetchImpl);
+  return delivered.result;
 }
