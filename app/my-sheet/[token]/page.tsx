@@ -46,6 +46,10 @@ async function OrderBody({ token }: { token: string }) {
   return (
     <div className="container printed-test">
       <h1>{view.heading}</h1>
+      <div className="sheet-order-meta">
+        <p>{view.orderLine}</p>
+        <p>{view.offerLine}</p>
+      </div>
       {view.proofHref ? (
         <section className="printed-proof-block" aria-label="Proof">
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -54,7 +58,7 @@ async function OrderBody({ token }: { token: string }) {
       ) : null}
       <p>{view.note}</p>
       {view.canRedo || view.canApprove ? (
-        <div className="printed-actions">
+        <div className="printed-actions sheet-order-actions">
           {view.canRedo ? (
             <form method="post" action={action}>
               <input type="hidden" name="action" value="redo" />
@@ -74,11 +78,12 @@ async function OrderBody({ token }: { token: string }) {
         </div>
       ) : null}
       {view.redoUsed && view.status === "proof_ready" ? <p>The free redo is used. Approve this proof to continue.</p> : null}
-      <p>{RETURNS_LINE}</p>
-      <p>
-        Questions? <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
-      </p>
-      <p>Sheetly</p>
+      <div className="sheet-order-fine">
+        <p>{RETURNS_LINE}</p>
+        <p>
+          Questions? <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
+        </p>
+      </div>
     </div>
   );
 }

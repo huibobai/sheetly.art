@@ -1451,6 +1451,51 @@ button.btn.btn-wrap {
   margin-inline: auto;
 }
 
+.sheet-order-meta {
+  display: grid;
+  gap: 0.35rem;
+  width: min(100%, 22rem);
+  margin: 0.9rem auto 0;
+}
+
+.sheet-order-meta p {
+  margin: 0;
+}
+
+.sheet-order-actions {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.875rem;
+  width: min(100%, 22rem);
+  margin-top: 1.5rem;
+}
+
+.sheet-order-actions form {
+  width: 100%;
+}
+
+.sheet-order-actions .btn {
+  width: 100%;
+  min-height: 3rem;
+  padding-inline: 1.25rem;
+}
+
+.sheet-order-fine {
+  display: grid;
+  gap: 0.75rem;
+  width: min(100%, 36rem);
+  margin: 2.25rem auto 0;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--color-rule);
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.sheet-order-fine p {
+  margin: 0;
+}
+
 .printed-test label {
   display: grid;
   gap: 0.35rem;

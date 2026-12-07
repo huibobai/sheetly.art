@@ -3,7 +3,8 @@ import { PRINTED_TEST_INBOX, printedOrderHref } from "@/lib/printed-test/email";
 import type { PrintedOrder } from "@/lib/printed-test/order";
 import { proofObjectPath, readFalImage } from "@/lib/printed-test/proof-file";
 import { readAiCalls, runStyledProof, writeAiCalls, type ProofRunner } from "@/lib/printed-test/proof";
-import { nextApproved, nextRedo, statusRank, type SheetOrder } from "@/lib/sheet-order/record";
+import { sheetOfferLine, sheetOrderIdLine, SHEET_OFFER } from "@/lib/printed-test/offer";
+import { nextApproved, nextRedo, offerOf, statusRank, type SheetOrder } from "@/lib/sheet-order/record";
 import { orderProofPath, orderSourcePath, type OrderStore } from "@/lib/sheet-order/store";
 import { readSheetToken } from "@/lib/sheet-order/token";
 
@@ -18,39 +19,45 @@ export type SheetView = {
   canApprove: boolean;
   canRedo: boolean;
   redoUsed: boolean;
+  orderLine: string;
+  offerLine: string;
 };
 
 function viewCopy(order: SheetOrder, proofHref: string | null): SheetView {
+  const shared = {
+    proofHref,
+    redoUsed: order.redoUsed,
+    orderLine: sheetOrderIdLine(order.id),
+    offerLine: sheetOfferLine(offerOf(order)),
+  };
   if (order.status === "paid") {
     return {
+      ...shared,
       status: "paid",
       heading: "Payment received",
       note: "We received your payment. The proof is not ready yet.",
       proofHref: null,
       canApprove: false,
       canRedo: false,
-      redoUsed: order.redoUsed,
     };
   }
   if (order.status === "proof_ready") {
     return {
+      ...shared,
       status: "proof_ready",
       heading: "Proof ready",
       note: "Your proof is ready. You can approve it, or use the one free redo and then approve.",
-      proofHref,
       canApprove: true,
       canRedo: !order.redoUsed,
-      redoUsed: order.redoUsed,
     };
   }
   return {
+    ...shared,
     status: "in_review",
     heading: "In review",
     note: "You approved the proof. A person will review the sheet. It is not sent to print.",
-    proofHref,
     canApprove: false,
     canRedo: false,
-    redoUsed: order.redoUsed,
   };
 }
 
@@ -166,6 +173,9 @@ export async function persistPrintedSheet(
     approvedAt: order.approvedAt,
     proofPath: order.proofAttempts > 0 ? (existing?.order.proofPath ?? proofObjectPath(order.id)) : null,
     sourcePath: options?.sourcePath ?? existing?.order.sourcePath ?? null,
+    item: existing?.order.item ?? SHEET_OFFER.item,
+    priceUsd: existing?.order.priceUsd ?? SHEET_OFFER.priceUsd,
+    country: existing?.order.country ?? SHEET_OFFER.country,
     buyerEmail: PRINTED_TEST_INBOX,
     createdAt: order.createdAt,
     updatedAt: new Date(nowMs).toISOString(),
@@ -217,6 +227,9 @@ export async function seedSheetOrder(input: {
       approvedAt: null,
       proofPath,
       sourcePath,
+      item: SHEET_OFFER.item,
+      priceUsd: SHEET_OFFER.priceUsd,
+      country: SHEET_OFFER.country,
       buyerEmail: PRINTED_TEST_INBOX,
       createdAt: new Date(nowMs).toISOString(),
       updatedAt: new Date(nowMs).toISOString(),

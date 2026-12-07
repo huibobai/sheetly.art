@@ -54,6 +54,8 @@ test("approve and redo are conditional, and approve does not print", async () =>
   const token = new URL(seeded.body.mySheetLink).pathname.split("/").pop();
   const loaded = await loadSheetView(store, token, env, now);
   assert.equal(loaded.view.heading, "Proof ready");
+  assert.equal(loaded.view.orderLine, `Order ${orderId}`);
+  assert.equal(loaded.view.offerLine, "A5 sticker sheet, $19.99 shipped, US.");
   assert.equal(loaded.view.canApprove, true);
   assert.equal(loaded.view.canRedo, true);
   assert.equal(loaded.view.proofHref.startsWith("/api/my-sheet/"), true);
@@ -62,6 +64,9 @@ test("approve and redo are conditional, and approve does not print", async () =>
   const stored = await store.get(orderId);
   assert.equal(stored.order.buyerEmail, "delivered@resend.dev");
   assert.equal(stored.order.look, "cartoon");
+  assert.equal(stored.order.item, "A5 sticker sheet");
+  assert.equal(stored.order.priceUsd, "19.99");
+  assert.equal(stored.order.country, "US");
   assert.equal(orderHasPublicUrl(stored.order), false);
   const bytes = await store.readBytes(stored.order.proofPath);
   const source = await store.readBytes(stored.order.sourcePath);
@@ -133,6 +138,11 @@ test("the seed cap stops at five and the route stays closed without the flag", a
   const terms = siteCopy({ SHEETLY_PRINTED_TEST: "1", VERCEL_ENV: "preview" }).termsDelivery;
   assert.equal(terms.includes(RETURNS_LINE), true);
   assert.equal(page.includes(RETURNS_LINE) || page.includes("RETURNS_LINE"), true);
+  assert.equal(page.includes("<p>Sheetly</p>"), false);
+  assert.match(page, /view\.orderLine/);
+  assert.match(page, /view\.offerLine/);
+  assert.match(page, /sheet-order-fine/);
+  assert.match(page, /sheet-order-actions/);
 });
 
 test("a bad sheet token is an HTTP 404 before the page streams", async () => {

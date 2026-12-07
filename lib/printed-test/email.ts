@@ -1,7 +1,7 @@
 import type { Env } from "@/lib/download-secret";
 import { siteOrigin } from "@/lib/launch";
 import { printedTestEnabled } from "@/lib/printed-test/gate";
-import { PRINTED_PRICE_USD } from "@/lib/printed-test/spec";
+import { sheetOfferLine, sheetOrderIdLine, SHEET_OFFER } from "@/lib/printed-test/offer";
 import { mintSheetToken } from "@/lib/sheet-order/token";
 
 /** Resend's delivered test inbox. Order mail never goes to a customer address. */
@@ -138,7 +138,7 @@ function launchText(kind: PrintedMailKind, orderId: string, href: string | null)
         : kind === "approved"
           ? "You approved the proof."
           : "A person will review the sheet. It is not sent to print on its own.";
-  const lines = [open, "", `Order ${orderId}`, `A5 sticker sheet, $${PRINTED_PRICE_USD} shipped, US.`, ""];
+  const lines = [open, "", sheetOrderIdLine(orderId), sheetOfferLine(SHEET_OFFER), ""];
   if (href) {
     lines.push(`Your order: ${href}`, "");
   }

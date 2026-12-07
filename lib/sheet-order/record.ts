@@ -1,5 +1,6 @@
-import type { PrintedStatus } from "@/lib/printed-test/order";
 import { PRINTED_TEST_INBOX } from "@/lib/printed-test/email";
+import { SHEET_OFFER, type SheetOffer } from "@/lib/printed-test/offer";
+import type { PrintedStatus } from "@/lib/printed-test/order";
 
 export type SheetOrder = {
   id: string;
@@ -11,6 +12,9 @@ export type SheetOrder = {
   approvedAt: string | null;
   proofPath: string | null;
   sourcePath: string | null;
+  item: string;
+  priceUsd: string;
+  country: string;
   buyerEmail: typeof PRINTED_TEST_INBOX;
   createdAt: string;
   updatedAt: string;
@@ -65,10 +69,21 @@ export function parseSheetOrder(raw: unknown): SheetOrder | null {
     approvedAt: row.approvedAt ?? null,
     proofPath: pathOrNull(row.proofPath),
     sourcePath: pathOrNull(row.sourcePath),
+    item: textOr(row.item, SHEET_OFFER.item),
+    priceUsd: textOr(row.priceUsd, SHEET_OFFER.priceUsd),
+    country: textOr(row.country, SHEET_OFFER.country),
     buyerEmail: PRINTED_TEST_INBOX,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
+}
+
+function textOr(value: unknown, fallback: string): string {
+  return typeof value === "string" && value.trim() ? value.trim() : fallback;
+}
+
+export function offerOf(order: SheetOffer): SheetOffer {
+  return { item: order.item, priceUsd: order.priceUsd, country: order.country };
 }
 
 function pathOrNull(value: string | null | undefined): string | null {
