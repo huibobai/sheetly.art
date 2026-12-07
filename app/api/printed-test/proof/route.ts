@@ -1,5 +1,5 @@
 import { connection } from "next/server";
-import { printedMessage, sendPrintedMessage } from "@/lib/printed-test/email";
+import { sendSheetActionMails } from "@/lib/printed-test/email";
 import { printedTestEnabled } from "@/lib/printed-test/gate";
 import { decodeImage } from "@/lib/printed-test/image";
 import { approveForReview, markProofReady, proofStep } from "@/lib/printed-test/order";
@@ -52,8 +52,7 @@ export async function POST(request: Request) {
     if (store) {
       await persistPrintedSheet(store, next);
     }
-    await sendPrintedMessage(printedMessage("approved", next.id, env, request.url), env, fetch, next.id);
-    await sendPrintedMessage(printedMessage("in_review", next.id, env, request.url), env, fetch, next.id);
+    await sendSheetActionMails({ action: "approve", orderId: next.id, env, requestUrl: request.url });
     return json({ ok: true, status: next.status }, 200);
   }
 
@@ -104,7 +103,7 @@ export async function POST(request: Request) {
   if (store) {
     await persistPrintedSheet(store, next);
   }
-  await sendPrintedMessage(printedMessage("proof_ready", next.id, env, request.url), env, fetch, next.id);
+  await sendSheetActionMails({ action: step, orderId: next.id, env, requestUrl: request.url });
   return json(
     {
       ok: true,

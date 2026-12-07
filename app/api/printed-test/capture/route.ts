@@ -1,5 +1,5 @@
 import { connection } from "next/server";
-import { printedMessage, sendPrintedMessage } from "@/lib/printed-test/email";
+import { sendSheetActionMails } from "@/lib/printed-test/email";
 import { persistPrintedSheet } from "@/lib/sheet-order/actions";
 import { blobOrderStore } from "@/lib/sheet-order/blob-store";
 import { printedTestEnabled } from "@/lib/printed-test/gate";
@@ -66,7 +66,7 @@ export async function POST(request: Request) {
       }
       await persistPrintedSheet(store, paid.order, { sourcePath });
     }
-    await sendPrintedMessage(printedMessage("paid", paid.order.id, env, request.url), env, fetch, paid.order.id);
+    await sendSheetActionMails({ action: "paid", orderId: paid.order.id, env, requestUrl: request.url });
   }
   return json({ ok: true, status: paid.order.status, replay: paid.replay }, 200);
 }

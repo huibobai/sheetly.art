@@ -285,3 +285,36 @@ export async function sendPrintedMessage(
   const delivered = await deliverPrintedMessage(message, orderId, env, fetchImpl);
   return delivered.result;
 }
+
+/** Mail kinds for one order action. Cookie and /my-sheet both use this list. */
+export const SHEET_ACTION_MAILS = {
+  paid: ["paid"],
+  generate: ["proof_ready"],
+  redo: ["proof_ready"],
+  approve: ["approved", "in_review"],
+} as const;
+
+export type SheetMailAction = keyof typeof SHEET_ACTION_MAILS;
+
+export function sheetActionMailKinds(action: SheetMailAction): PrintedMailKind[] {
+  return [...SHEET_ACTION_MAILS[action]];
+}
+
+/** Sends the mails for a transition that just happened. `changed: false` sends nothing. */
+export async function sendSheetActionMails(input: {
+  action: SheetMailAction;
+  orderId: string;
+  env: Env;
+  requestUrl?: string;
+  fetchImpl?: typeof fetch;
+  changed?: boolean;
+}): Promise<PrintedMailKind[]> {
+  if (input.changed === false) {
+    return [];
+  }
+  const kinds = sheetActionMailKinds(input.action);
+  for (const kind of kinds) {
+    await sendPrintedMessage(printedMessage(kind, input.orderId, input.env, input.requestUrl), input.env, input.fetchImpl ?? fetch, input.orderId);
+  }
+  return kinds;
+}

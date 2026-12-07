@@ -4,7 +4,7 @@ import sharp from "sharp";
 import { test } from "node:test";
 import { parseUsAddress } from "../lib/printed-test/address.ts";
 import { printedDatabaseBlocked, printedTestEnabled } from "../lib/printed-test/gate.ts";
-import { allowPrintedRecipient, deliverPrintedMessage, printedMessage, printedOrderHref, sendPrintedMessage } from "../lib/printed-test/email.ts";
+import { allowPrintedRecipient, deliverPrintedMessage, printedMessage, printedOrderHref, sendPrintedMessage, sendSheetActionMails, sheetActionMailKinds } from "../lib/printed-test/email.ts";
 import { resendOrderMails } from "../lib/printed-test/resend-emails.ts";
 import { approveForReview, createPrintedOrder, markPaid, maySubmitForFulfilment, proofStep } from "../lib/printed-test/order.ts";
 import { assessPrintedPayPalOrder, printedCheckoutBody, printedPaypalCredentials } from "../lib/printed-test/paypal.ts";
@@ -364,6 +364,60 @@ test("the resend route stays closed in production and only writes the test inbox
     assert.equal(file.includes("printful"), false);
     assert.equal(file.includes("paypal"), false);
   }
+});
+
+test("cookie and my-sheet actions send the same mails, and a second approve does not", async () => {
+  const orderId = "3674c4ee-99fe-4427-917c-3519195e97e2";
+  const env = {
+    SHEETLY_PRINTED_TEST: "1",
+    VERCEL_ENV: "preview",
+    RESEND_API_KEY: "re_test_value",
+    DOWNLOAD_SIGNING_SECRET: "test-secret",
+    VERCEL_BRANCH_URL: "preview.example",
+  };
+  async function sent(action, changed) {
+    const kinds = [];
+    const tos = [];
+    await sendSheetActionMails({
+      action,
+      orderId,
+      env,
+      changed,
+      fetchImpl: async (_url, init) => {
+        const headers = init.headers;
+        const key = typeof headers.get === "function" ? headers.get("idempotency-key") : headers["idempotency-key"];
+        const prefix = "printed-test-";
+        const suffix = `-${orderId}`;
+        kinds.push(String(key).slice(prefix.length, String(key).length - suffix.length));
+        tos.push(JSON.parse(init.body).to[0]);
+        return new Response(JSON.stringify({ id: "email_1" }), { status: 200 });
+      },
+    });
+    return { kinds, tos };
+  }
+  assert.deepEqual(sheetActionMailKinds("approve"), ["approved", "in_review"]);
+  assert.deepEqual(sheetActionMailKinds("redo"), ["proof_ready"]);
+  assert.deepEqual(sheetActionMailKinds("generate"), ["proof_ready"]);
+  assert.deepEqual(sheetActionMailKinds("paid"), ["paid"]);
+  const approved = await sent("approve", true);
+  assert.deepEqual(approved.kinds, ["approved", "in_review"]);
+  assert.deepEqual(approved.tos, ["delivered@resend.dev", "delivered@resend.dev"]);
+  const again = await sent("approve", false);
+  assert.deepEqual(again.kinds, []);
+  const redo = await sent("redo", true);
+  assert.deepEqual(redo.kinds, ["proof_ready"]);
+  assert.deepEqual((await sent("redo", false)).kinds, []);
+  assert.deepEqual((await sent("generate", true)).kinds, ["proof_ready"]);
+  assert.deepEqual((await sent("paid", true)).kinds, ["paid"]);
+  const proof = readFileSync(new URL("../app/api/printed-test/proof/route.ts", import.meta.url), "utf8");
+  const sheet = readFileSync(new URL("../app/api/my-sheet/[token]/route.ts", import.meta.url), "utf8");
+  const capture = readFileSync(new URL("../app/api/printed-test/capture/route.ts", import.meta.url), "utf8");
+  for (const source of [proof, sheet, capture]) {
+    assert.equal(source.includes("sendSheetActionMails"), true);
+    assert.equal(source.includes("sendPrintedMessage"), false);
+  }
+  assert.match(sheet, /changed: result\.changed/);
+  assert.equal(proof.includes("@fal-ai"), false);
 });
 
 test("order mail goes only to the Resend test inbox and the footer is the site title", async () => {

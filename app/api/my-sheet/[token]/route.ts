@@ -1,4 +1,5 @@
 import { connection } from "next/server";
+import { sendSheetActionMails } from "@/lib/printed-test/email";
 import { printedTestEnabled } from "@/lib/printed-test/gate";
 import { approveSheet, redoSheet } from "@/lib/sheet-order/actions";
 import { blobOrderStore } from "@/lib/sheet-order/blob-store";
@@ -42,6 +43,15 @@ export async function POST(request: Request, context: { params: Promise<{ token:
       : action === "redo"
         ? await redoSheet(store, token, process.env)
         : { ok: false as const, status: 400 };
+  if (result.ok && (action === "approve" || action === "redo")) {
+    await sendSheetActionMails({
+      action,
+      orderId: result.order.id,
+      env: process.env,
+      requestUrl: request.url,
+      changed: result.changed,
+    });
+  }
   const form = !(request.headers.get("content-type") ?? "").includes("application/json");
   if (form && result.status !== 404) {
     return new Response(null, {
