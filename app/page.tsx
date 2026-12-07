@@ -63,7 +63,7 @@ export default function Home({ searchParams }: PageProps<"/">) {
         </div>
       </section>
 
-      {isPrelaunch() ? <OpeningSoon source="homepage" /> : null}
+      {isPrelaunch() && !copy.printed ? <OpeningSoon source="homepage" /> : null}
 
       <section className="band band-close">
         <div className="container stack">
@@ -85,7 +85,7 @@ async function PrintedTestLink() {
   }
   return (
     <p>
-      <Link href="/printed-test">Printed sheet test</Link>
+      <Link href="/printed-test">Order a sheet</Link>
     </p>
   );
 }

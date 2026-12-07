@@ -9,14 +9,14 @@ export function siteCopy(env: Env = process.env) {
     heroLead: printed
       ? "Add a picture, pick a look, and we print and ship it."
       : "Add a picture, pick a look, and print it at home.",
-    step3Title: printed ? "We print and ship" : "Download the file",
+    step3Title: printed ? "Check the sheet" : "Download the file",
     step3Body: printed ? "An A5 sheet, $19.99, to the US." : "A PNG you can print at home.",
     printHeading: printed ? "We print and ship" : "Print at home today",
     printBody: printed
       ? "An A5 sticker sheet. $19.99, shipped in the US."
       : "Free to try. No app needed. Download a file you can print at home.",
     printStatement: printed
-      ? "We print the A5 sheet and ship it to the US."
+      ? "A person checks every sheet before it prints."
       : "Printed and delivered to your door is coming soon.",
     metaDescription: printed
       ? "Add a picture, pick a look, and watch your sticker sheet come together. We print and ship it."
@@ -43,7 +43,7 @@ export function siteCopy(env: Env = process.env) {
       ? "Sheetly turns photos you add into a sticker sheet. We print an A5 sheet and ship it to the US for $19.99. You can keep the photo as it is, or ask for an AI style. The first 3 downloads are free. After that, a 5-sheet pack is $3.99 and adds 5 more downloads."
       : "Sheetly turns photos you add into a sticker sheet you can download and print at home. You can keep the photo as it is, or ask for an AI style. The first 3 downloads are free. After that, a 5-sheet pack is $3.99 and adds 5 more downloads. Printed sheets delivered to your door are not offered yet. That service is coming soon.",
     termsDelivery: printed
-      ? "We print an A5 sticker sheet and ship it to the US for $19.99. A person reviews a sheet before it is printed. No sheet may be sent to print unless that review mark is approved. You cannot set the mark yourself."
+      ? "We print an A5 sticker sheet and ship it to the US for $19.99. A person reviews a sheet before it is printed. No sheet may be sent to print unless that review mark is approved. You cannot set the mark yourself. We do not take physical returns. There is no return address. If a sheet arrives damaged or misprinted, or the parcel is lost, report it within 21 days of delivery and include photos. Use the contact form or the contact email. The remedy is a free reprint or a refund. A refund is not sent until the print provider accepts the claim."
       : "Print-and-deliver is coming soon. When it exists, a person will review a sheet before it is printed. No sheet may be sent to print unless that review mark is approved. You cannot set the mark yourself. Until that service exists, there is nothing to order and nothing is printed by us.",
     emailTail: printed
       ? "We print an A5 sheet and ship it to the US for $19.99."

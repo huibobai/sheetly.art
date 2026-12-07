@@ -15,6 +15,20 @@ export function OpeningSoon({
 
   const copy = siteCopy();
 
+  if (copy.printed) {
+    return (
+      <section className="band">
+        <div className="container stack-lg">
+          <Title>Order a sheet</Title>
+          <p className="lead">An A5 sticker sheet. $19.99, shipped in the US. A person checks every sheet before it prints.</p>
+          <Link href="/printed-test" className="btn btn-primary">
+            Order a sheet
+          </Link>
+        </div>
+      </section>
+    );
+  }
+
   if (!isPrelaunch()) {
     return (
       <section className="band">

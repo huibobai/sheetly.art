@@ -11,7 +11,7 @@ test("printed mode replaces home-print claims and production keeps them", () => 
   assert.equal(on.heroLead, "Add a picture, pick a look, and we print and ship it.");
   assert.equal(production.heroLead, off.heroLead);
   assert.equal(off.step3Title, "Download the file");
-  assert.equal(on.step3Title, "We print and ship");
+  assert.equal(on.step3Title, "Check the sheet");
   assert.equal(off.step3Body, "A PNG you can print at home.");
   assert.match(on.step3Body, /\$19\.99/);
   assert.match(on.step3Body, /US/);
@@ -20,7 +20,8 @@ test("printed mode replaces home-print claims and production keeps them", () => 
   assert.match(off.printBody, /print at home/);
   assert.match(on.printBody, /\$19\.99/);
   assert.match(off.printStatement, /coming soon/);
-  assert.match(on.printStatement, /ship it to the US/);
+  assert.match(on.printStatement, /checks every sheet/);
+  assert.equal(on.printHeading, "We print and ship");
   assert.match(off.bannerLead, /not for sale/);
   assert.doesNotMatch(on.bannerLead, /not for sale|print at home|coming soon/);
   assert.equal(on.bannerHref, "/printed-test");
