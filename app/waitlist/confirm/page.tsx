@@ -3,7 +3,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { NoticePage } from "@/components/NoticePage";
 import { PopupMemory } from "@/components/PopupMemory";
-import { siteOrigin } from "@/lib/launch";
+import { NOINDEX_ROBOTS, siteOrigin } from "@/lib/launch";
 import { clockMs } from "@/lib/waitlist-token";
 import { confirmWaitlistAddress } from "@/lib/waitlist-flow";
 import { sendWaitlistEmail } from "@/lib/waitlist-email";
@@ -12,6 +12,7 @@ import { createWaitlistStore } from "@/lib/waitlist-store";
 export const metadata: Metadata = {
   title: "Confirm your spot · sheetly.art",
   description: "Confirm your email and we'll write when Sheetly opens.",
+  robots: NOINDEX_ROBOTS,
 };
 
 function first(value: string | string[] | undefined): string {

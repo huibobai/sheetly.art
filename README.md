@@ -36,11 +36,11 @@ Optional server-only limits (defaults in parentheses):
 
 ## Pre-launch
 
-The site is in pre-launch mode until launch day. People can still make a sticker sheet, sign in, and download it. Search engines are asked not to index the site. There is no way to pay or order a printed sheet.
+The site is in pre-launch mode until launch day. People can still make a sticker sheet, sign in, and download it. Public pages are open to search engines. There is no way to pay or order a printed sheet.
 
 Leave `NEXT_PUBLIC_PRELAUNCH_MODE` unset. Unset means on. `PRELAUNCH_MODE` is a server-only fallback used only when the public variable is unset or blank.
 
-Accepted off values are `false`, `0`, `off`, and `no`. Any other value leaves pre-launch on, so a typo cannot open the site to indexing or orders.
+Accepted off values are `false`, `0`, `off`, and `no`. Any other value leaves pre-launch on, so a typo cannot open orders.
 
 Launch day is one switch:
 
@@ -49,7 +49,7 @@ Launch day is one switch:
 
 Optional:
 
-- `NEXT_PUBLIC_SITE_URL` — origin written into `sitemap.xml` (default `https://sheetly.art`). A server-only `SITE_URL` is used when the public variable is blank. While pre-launch is on, `robots.txt` does not point at the sitemap.
+- `NEXT_PUBLIC_SITE_URL` — origin written into `sitemap.xml` and page canonicals (default `https://www.sheetly.art`). A server-only `SITE_URL` is used when the public variable is blank. `robots.txt` always lists the sitemap. The apex host `sheetly.art` is written as `www.sheetly.art`.
 - `WAITLIST_IP_PER_MINUTE_LIMIT` (6) and `WAITLIST_IP_DAILY_LIMIT` (9) — waitlist attempts per IP, same idea as the guest IP caps
 
 The homepage, `/waitlist`, and the exit-intent pop-up post to `/api/waitlist`. Rows go in `public.waitlist` (email, created_at, source, consent, and after the double opt-in migration, `confirmed_at` and `unsubscribed_at`). A signup sends a confirm email. The address is on the list only after that link is opened. Apply `supabase/migrations/20261112090000_create_waitlist.sql` first if it is not already on the database. `supabase/migrations/20261130143000_waitlist_double_opt_in.sql` will be applied to production by Sheetly · Coding after a backup. It inserts no signing secret; that row is added separately and must match `WAITLIST_SIGNING_SECRET`. Until those files have been run, the form answers that the waitlist is not ready yet.

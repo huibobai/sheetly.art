@@ -1,6 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { isBlockedOrderPath, isPrelaunch, ORDER_CLOSED_MESSAGE, ROBOTS_TAG } from "@/lib/launch";
+import { isBlockedOrderPath, isNoindexPath, isPrelaunch, ORDER_CLOSED_MESSAGE, ROBOTS_TAG } from "@/lib/launch";
 import { supabaseAnonKey, supabaseUrl } from "@/lib/supabase/env";
 
 export async function proxy(request: NextRequest) {
@@ -40,7 +40,7 @@ export async function proxy(request: NextRequest) {
 
   await supabase.auth.getUser();
 
-  if (isPrelaunch()) {
+  if (isNoindexPath(request.nextUrl.pathname)) {
     response.headers.set("X-Robots-Tag", ROBOTS_TAG);
   }
 

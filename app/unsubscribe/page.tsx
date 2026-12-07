@@ -3,12 +3,14 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { NoticePage } from "@/components/NoticePage";
 import { PopupMemory } from "@/components/PopupMemory";
+import { NOINDEX_ROBOTS } from "@/lib/launch";
 import { unsubscribeWaitlistAddress } from "@/lib/waitlist-flow";
 import { createWaitlistStore } from "@/lib/waitlist-store";
 
 export const metadata: Metadata = {
   title: "Unsubscribe · sheetly.art",
   description: "Stop emails about Sheetly opening.",
+  robots: NOINDEX_ROBOTS,
 };
 
 function first(value: string | string[] | undefined): string {

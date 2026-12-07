@@ -12,7 +12,7 @@
  * Pre-launch (see lib/launch.ts and README):
  * - NEXT_PUBLIC_PRELAUNCH_MODE (unset means on; set to false and redeploy to open)
  * - PRELAUNCH_MODE (optional server fallback when the public variable is blank)
- * - NEXT_PUBLIC_SITE_URL (optional absolute origin for sitemap.xml)
+ * - NEXT_PUBLIC_SITE_URL (optional absolute origin for sitemap.xml and canonicals; default https://www.sheetly.art)
  * - WAITLIST_IP_PER_MINUTE_LIMIT / WAITLIST_IP_DAILY_LIMIT (signup attempts per IP)
  * Waitlist mail (server only, required before the pop-up or confirm links work):
  * - RESEND_API_KEY
