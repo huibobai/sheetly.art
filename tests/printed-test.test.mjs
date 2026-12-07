@@ -141,6 +141,32 @@ test("the proof cap stops at 10 calls and 40 cents", () => {
   assert.deepEqual(reserveProofCall(9), { ok: true, calls: 10, spendUsd: 0.4 });
 });
 
+test("launch order mail stays locked to the test inbox and names the order", async () => {
+  const env = { SHEETLY_PRINTED_TEST: "1", VERCEL_ENV: "preview", NEXT_PUBLIC_SITE_URL: "https://preview.example" };
+  const orderId = "example-order";
+  for (const kind of ["paid", "proof_ready", "approved", "in_review"]) {
+    const message = printedMessage(kind, orderId, env);
+    assert.equal(message.to, "delivered@resend.dev");
+    assert.match(message.subject, /^Sheetly test: /);
+    assert.match(message.text, new RegExp(`Order ${orderId}`));
+    assert.match(message.text, /A5 sticker sheet, \$19\.99 shipped, US\./);
+    assert.match(message.text, /Questions\? hello@sheetly\.art/);
+    assert.match(message.text, /We do not take physical returns/);
+    assert.match(message.text, /21 days of delivery/);
+    assert.match(message.text, /print provider accepts the claim/);
+    assert.match(message.html, /https:\/\/preview\.example\/printed-test\/return\?order=example-order/);
+    assert.equal(message.text.endsWith("Sheetly"), true);
+    assert.equal(message.html.includes("BrainStock"), false);
+    assert.equal(message.text.includes("BrainStock"), false);
+    assert.equal(/\bphone\b/i.test(message.text), false);
+  }
+  const old = printedMessage("paid", orderId, {});
+  assert.match(old.text, /The sandbox payment for the printed sheet test was received/);
+  assert.equal(old.text.includes("hello@sheetly.art"), false);
+  const production = printedMessage("paid", orderId, { SHEETLY_PRINTED_TEST: "1", VERCEL_ENV: "production" });
+  assert.match(production.text, /The sandbox payment for the printed sheet test was received/);
+});
+
 test("order mail goes only to the Resend test inbox and the footer is the site title", async () => {
   const message = printedMessage("paid", "11111111-1111-1111-1111-111111111111");
   assert.equal(message.to, "delivered@resend.dev");
