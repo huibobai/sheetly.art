@@ -23,7 +23,7 @@ export async function POST(request: Request) {
     return json({ error: "That order id is not valid." }, 400);
   }
   const orders = await loadPrintedOrders();
-  const result = await resendOrderMails({ orderId, orders, env: process.env });
+  const result = await resendOrderMails({ orderId, orders, env: process.env, requestUrl: request.url });
   if (result.status === 404) {
     return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
   }

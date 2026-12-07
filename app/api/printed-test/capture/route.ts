@@ -48,7 +48,7 @@ export async function POST(request: Request) {
     return json({ error: "That payment could not be confirmed." }, 503);
   }
   if (!paid.replay) {
-    await sendPrintedMessage(printedMessage("paid", paid.order.id, env), env, fetch, paid.order.id);
+    await sendPrintedMessage(printedMessage("paid", paid.order.id, env, request.url), env, fetch, paid.order.id);
   }
   return json({ ok: true, status: paid.order.status, replay: paid.replay }, 200);
 }

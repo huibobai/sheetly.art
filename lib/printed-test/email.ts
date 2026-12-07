@@ -53,12 +53,92 @@ export function allowPrintedRecipient(to: string): to is typeof PRINTED_TEST_INB
 const RETURNS_LINE =
   "We do not take physical returns. There is no return address. If a sheet arrives damaged or misprinted, or the parcel is lost, report it within 21 days of delivery and include photos. Use the contact form or the contact email. The remedy is a free reprint or a refund. A refund is not sent until the print provider accepts the claim.";
 
-function orderHref(env: Env, orderId: string) {
-  const origin = siteOrigin(env).replace(/\/$/, "");
-  return `${origin}/printed-test/return?order=${encodeURIComponent(orderId)}`;
+/** Preview return page. Production mail must not use this path. */
+const PREVIEW_ORDER_PATH = "/printed-test/return";
+
+/**
+ * Live order page, appended to the canonical site URL.
+ * TODO: set this when that page exists, for example "/order".
+ * Empty on purpose. Production mail omits the link until then, and a value
+ * that points at /printed-test is ignored.
+ */
+export const LIVE_ORDER_PATH = "";
+
+function httpsOrigin(value: string | undefined): string | null {
+  const raw = value?.trim();
+  if (!raw) {
+    return null;
+  }
+  try {
+    const url = new URL(raw.includes("://") ? raw : `https://${raw}`);
+    if ((url.protocol !== "https:" && url.protocol !== "http:") || url.username || url.password) {
+      return null;
+    }
+    return url.origin;
+  } catch {
+    return null;
+  }
 }
 
-function launchText(kind: PrintedMailKind, orderId: string, href: string) {
+function branchAlias(origin: string): boolean {
+  try {
+    return new URL(origin).hostname.includes("-git-");
+  } catch {
+    return false;
+  }
+}
+
+/** Preview host for the order link. The branch alias wins over the deployment URL and the request. */
+export function previewMailOrigin(env: Env, requestUrl?: string): string | null {
+  const branch = httpsOrigin(env.VERCEL_BRANCH_URL);
+  if (branch) {
+    return branch;
+  }
+  const requested = httpsOrigin(requestUrl);
+  const deployment = httpsOrigin(env.VERCEL_URL);
+  if (requested && branchAlias(requested)) {
+    return requested;
+  }
+  return deployment ?? requested;
+}
+
+function liveOrderPath(): string | null {
+  const path = LIVE_ORDER_PATH.trim();
+  if (!path.startsWith("/") || path.includes("?") || path.includes("#") || path.includes("printed-test")) {
+    return null;
+  }
+  return path;
+}
+
+function withOrder(origin: string, path: string, orderId: string): string {
+  const url = new URL(path, origin);
+  url.search = "";
+  url.hash = "";
+  url.searchParams.set("order", orderId);
+  return url.toString();
+}
+
+/** Order link for a buyer mail. Only the `order` query is set. Null means omit the line. */
+export function printedOrderHref(env: Env, orderId: string, requestUrl?: string): string | null {
+  if (env.VERCEL_ENV === "production") {
+    const path = liveOrderPath();
+    if (!path) {
+      return null;
+    }
+    return withOrder(siteOrigin(env), path, orderId);
+  }
+  if (env.VERCEL_ENV === "preview") {
+    const origin = previewMailOrigin(env, requestUrl);
+    if (!origin) {
+      return null;
+    }
+    return withOrder(origin, PREVIEW_ORDER_PATH, orderId);
+  }
+  const origin = httpsOrigin(requestUrl) ?? siteOrigin(env);
+  return withOrder(origin, PREVIEW_ORDER_PATH, orderId);
+}
+
+function launchText(kind: PrintedMailKind, orderId: string, href: string | null) {
   const open =
     kind === "paid"
       ? "We received your payment."
@@ -67,40 +147,33 @@ function launchText(kind: PrintedMailKind, orderId: string, href: string) {
         : kind === "approved"
           ? "You approved the proof."
           : "A person will review the sheet. It is not sent to print on its own.";
-  return [
-    open,
-    "",
-    `Order ${orderId}`,
-    `A5 sticker sheet, $${PRINTED_PRICE_USD} shipped, US.`,
-    "",
-    `Your order: ${href}`,
-    "",
-    "Questions? contact@sheetly.art",
-    "",
-    RETURNS_LINE,
-    "",
-    PRINTED_EMAIL_FOOTER,
-  ].join("\n");
+  const lines = [open, "", `Order ${orderId}`, `A5 sticker sheet, $${PRINTED_PRICE_USD} shipped, US.`, ""];
+  if (href) {
+    lines.push(`Your order: ${href}`, "");
+  }
+  lines.push("Questions? contact@sheetly.art", "", RETURNS_LINE, "", PRINTED_EMAIL_FOOTER);
+  return lines.join("\n");
 }
 
-function launchHtml(kind: PrintedMailKind, orderId: string, href: string) {
+function launchHtml(kind: PrintedMailKind, orderId: string, href: string | null) {
   const text = launchText(kind, orderId, href);
   const blocks = text
     .split("\n\n")
     .filter((block) => block !== PRINTED_EMAIL_FOOTER)
     .map((block) => {
       if (block.startsWith("Your order: ")) {
-        return `<p>Your order: <a href="${escapeHtml(href)}">${escapeHtml(href)}</a></p>`;
+        const hrefText = block.slice("Your order: ".length);
+        return `<p>Your order: <a href="${escapeHtml(hrefText)}">${escapeHtml(hrefText)}</a></p>`;
       }
       return `<p>${escapeHtml(block).replaceAll("\n", "<br>")}</p>`;
     });
   return `<!DOCTYPE html><html lang="en"><body>${blocks.join("")}<p>${PRINTED_EMAIL_FOOTER}</p></body></html>`;
 }
 
-export function printedMessage(kind: PrintedMailKind, orderId: string, env: Env = process.env): PrintedMessage {
+export function printedMessage(kind: PrintedMailKind, orderId: string, env: Env = process.env, requestUrl?: string): PrintedMessage {
   const copy = COPY[kind];
   const launch = printedTestEnabled(env);
-  const href = orderHref(env, orderId);
+  const href = printedOrderHref(env, orderId, requestUrl);
   const text = launch ? launchText(kind, orderId, href) : `${copy.text}\n\n${PRINTED_EMAIL_FOOTER}`;
   const html = launch
     ? launchHtml(kind, orderId, href)

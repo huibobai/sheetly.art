@@ -29,6 +29,7 @@ export async function resendOrderMails(input: {
   orderId: string;
   orders: PrintedOrder[] | null;
   env: Env;
+  requestUrl?: string;
   fetchImpl?: typeof fetch;
   now?: number;
 }): Promise<{ status: number; body: { error?: string; ok?: boolean; mails?: ResendMailRow[] } }> {
@@ -51,7 +52,7 @@ export async function resendOrderMails(input: {
   const fetchImpl = input.fetchImpl ?? fetch;
   const mails: ResendMailRow[] = [];
   for (const kind of KINDS) {
-    const message = printedMessage(kind as PrintedMailKind, input.orderId, input.env);
+    const message = printedMessage(kind as PrintedMailKind, input.orderId, input.env, input.requestUrl);
     const replay = { ...message, idempotencyKey: `${message.idempotencyKey}-replay-${now}` };
     const delivered = await deliverPrintedMessage(replay, input.orderId, input.env, fetchImpl);
     const row: ResendMailRow = { kind: LABEL[kind], ok: delivered.ok };
