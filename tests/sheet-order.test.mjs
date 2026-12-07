@@ -156,6 +156,7 @@ test("a bad sheet token is an HTTP 404 before the page streams", async () => {
   const gate = page.indexOf("if (!printedTestEnabled() || !readSheetToken(token, process.env))");
   const suspense = page.indexOf("<Suspense");
   assert.equal(gate > -1 && gate < suspense, true);
+  assert.match(page, /export const instant = false/);
   const actions = readFileSync(new URL("../lib/sheet-order/actions.ts", import.meta.url), "utf8");
   const seedStart = actions.indexOf("export async function seedSheetOrder");
   assert.equal(actions.slice(seedStart).includes("runStyledProof"), false);

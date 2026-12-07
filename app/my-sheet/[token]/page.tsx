@@ -8,6 +8,8 @@ import { blobOrderStore } from "@/lib/sheet-order/blob-store";
 import { readSheetToken } from "@/lib/sheet-order/token";
 import { CONTACT_EMAIL } from "@/lib/site-contact";
 
+export const instant = false;
+
 export async function generateMetadata({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
   if (!printedTestEnabled() || !readSheetToken(token, process.env)) {
