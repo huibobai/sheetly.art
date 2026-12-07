@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { SheetsList } from "@/components/SheetsList";
+import { siteCopy } from "@/lib/site-copy";
 
 export default function SheetsPage() {
   return (
@@ -37,7 +38,7 @@ export default function SheetsPage() {
 
       <section className="band band-print reveal">
         <div className="container">
-          <p className="statement">Printed and delivered to your door is coming soon.</p>
+          <p className="statement">{siteCopy().printStatement}</p>
         </div>
       </section>
 

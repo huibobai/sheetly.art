@@ -712,6 +712,169 @@ function trimBaseDebris(pixels: Uint8ClampedArray, mask: Uint8Array, width: numb
   return kept.some((value) => value) ? kept : mask;
 }
 
+function maskCoverage(mask: Uint8Array) {
+  let count = 0;
+  for (let index = 0; index < mask.length; index += 1) {
+    if (mask[index]) {
+      count += 1;
+    }
+  }
+  return count / Math.max(1, mask.length);
+}
+
+/** A full-frame face keeps its wrap. Ground trimming would eat that edge. */
+function maskFillsFrame(mask: Uint8Array) {
+  return maskCoverage(mask) > 0.72;
+}
+
+function borderBackground(pixels: Uint8ClampedArray, width: number, height: number) {
+  const band = Math.max(2, Math.round(Math.min(width, height) * 0.03));
+  let red = 0;
+  let green = 0;
+  let blue = 0;
+  let count = 0;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      if (x >= band && y >= band && x < width - band && y < height - band) {
+        continue;
+      }
+      const offset = (y * width + x) * 4;
+      red += pixels[offset] ?? 0;
+      green += pixels[offset + 1] ?? 0;
+      blue += pixels[offset + 2] ?? 0;
+      count += 1;
+    }
+  }
+  const scale = Math.max(1, count);
+  return { red: red / scale, green: green / scale, blue: blue / scale };
+}
+
+/**
+ * Peel a pale ledge and a thin dark line off the bottom of a cut-out.
+ * Floods only from the silhouette edge, so chest fur and a whole apple stay.
+ */
+function trimPrintGround(pixels: Uint8ClampedArray, mask: Uint8Array, width: number, height: number) {
+  let minY = height;
+  let maxY = 0;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      if (!mask[y * width + x]) {
+        continue;
+      }
+      if (y < minY) {
+        minY = y;
+      }
+      if (y > maxY) {
+        maxY = y;
+      }
+    }
+  }
+  if (maxY <= minY) {
+    return mask;
+  }
+  const background = borderBackground(pixels, width, height);
+  const outside = new Uint8Array(mask.length);
+  for (let index = 0; index < mask.length; index += 1) {
+    outside[index] = mask[index] ? 0 : 1;
+  }
+  const fromOutside = chamfer(outside, width, height);
+  const fruit = mostlyRedFruit(pixels, mask);
+  const band = maxY - Math.round((maxY - minY) * 0.62);
+  const ground = (index: number) => {
+    const offset = index * 4;
+    const red = pixels[offset] ?? 0;
+    const green = pixels[offset + 1] ?? 0;
+    const blue = pixels[offset + 2] ?? 0;
+    const max = Math.max(red, green, blue);
+    const min = Math.min(red, green, blue);
+    const saturation = max === 0 ? 0 : (max - min) / max;
+    const light = (red + green + blue) / (3 * 255);
+    const distance =
+      (red - background.red) ** 2 + (green - background.green) ** 2 + (blue - background.blue) ** 2;
+    if (fruit && red > green + 18 && red > blue + 18 && saturation > 0.18) {
+      return false;
+    }
+    const nearEdge = (fromOutside[index] ?? 99) <= 4;
+    const pale = light > 0.5 && saturation < 0.22;
+    const darkLine = nearEdge && light < 0.4 && saturation < 0.28;
+    return distance < 62 * 62 || pale || darkLine;
+  };
+  const drop = new Uint8Array(mask.length);
+  const queue = new Int32Array(mask.length);
+  let head = 0;
+  let tail = 0;
+  const push = (index: number) => {
+    if (drop[index] || !mask[index] || !ground(index)) {
+      return;
+    }
+    drop[index] = 1;
+    queue[tail] = index;
+    tail += 1;
+  };
+  for (let y = band; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const index = y * width + x;
+      if (!mask[index] || (fromOutside[index] ?? 99) > 1.5) {
+        continue;
+      }
+      push(index);
+    }
+  }
+  while (head < tail) {
+    const index = queue[head];
+    head += 1;
+    const x = index % width;
+    const y = (index / width) | 0;
+    if (y < band) {
+      continue;
+    }
+    if (x > 0) {
+      push(index - 1);
+    }
+    if (x + 1 < width) {
+      push(index + 1);
+    }
+    if (y > band) {
+      push(index - width);
+    }
+    if (y + 1 < height) {
+      push(index + width);
+    }
+  }
+  const peeled = mask.slice();
+  for (let index = 0; index < drop.length; index += 1) {
+    if (drop[index]) {
+      peeled[index] = 0;
+    }
+  }
+  const lower = new Uint8Array(peeled.length);
+  const base = maxY - Math.max(6, Math.round((maxY - minY) * 0.16));
+  for (let index = 0; index < peeled.length; index += 1) {
+    if (((index / width) | 0) >= base && peeled[index]) {
+      lower[index] = 1;
+    }
+  }
+  const opened = dilate(erodeBy(lower, width, height, 5), width, height, 5);
+  const out = peeled.slice();
+  for (let index = 0; index < peeled.length; index += 1) {
+    if (((index / width) | 0) >= base) {
+      out[index] = opened[index] ? 1 : 0;
+    }
+  }
+  const closed = erodeBy(dilate(largestComponent(out, width, height), width, height, 3), width, height, 3);
+  const kept = largestComponent(closed, width, height);
+  return kept.some((value) => value) ? kept : mask;
+}
+
+/** Print cut-out. The free preview mask is unchanged. */
+export function printMask(pixels: Uint8ClampedArray, width: number, height: number) {
+  const mask = previewMask(pixels, width, height);
+  if (maskFillsFrame(mask)) {
+    return mask;
+  }
+  return trimPrintGround(pixels, mask, width, height);
+}
+
 /** Drop short ink flecks so a line drawing stays a few strokes, not photo grain. */
 function keepLongStrokes(seed: Uint8Array, width: number, height: number, minimum: number) {
   const seen = new Uint8Array(seed.length);
@@ -2312,6 +2475,14 @@ function compositeDieCut(
     }
   }
   return { data: out, width: outW, height: outH };
+}
+
+/**
+ * Original photo as a sticker: subject only, even white die-cut, clear outside the border.
+ * Uses the same mask as the free preview. No model.
+ */
+export function renderCutoutSticker(pixels: Uint8ClampedArray, width: number, height: number): RgbaImage {
+  return compositeDieCut(pixels, width, height, printMask(pixels, width, height));
 }
 
 /**

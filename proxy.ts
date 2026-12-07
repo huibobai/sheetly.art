@@ -1,10 +1,15 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { isBlockedOrderPath, isPrelaunch, ORDER_CLOSED_MESSAGE, ROBOTS_TAG } from "@/lib/launch";
+import { sheetLinkDenial } from "@/lib/sheet-order/gate";
 import { supabaseAnonKey, supabaseUrl } from "@/lib/supabase/env";
 
 export async function proxy(request: NextRequest) {
-  if (isPrelaunch() && isBlockedOrderPath(request.nextUrl.pathname)) {
+  const denied = sheetLinkDenial(request.nextUrl.pathname, process.env);
+  if (denied) {
+    return denied;
+  }
+  if (isBlockedOrderPath(request.nextUrl.pathname)) {
     return new NextResponse(ORDER_CLOSED_MESSAGE, {
       status: 404,
       headers: {

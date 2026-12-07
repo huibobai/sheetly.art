@@ -69,7 +69,15 @@ test("the company name appears once, in small text on the terms page", () => {
       hits.push({ file: rel(file), count, word });
     }
   }
-  assert.deepEqual(hits, [{ file: "app/terms/page.tsx", count: 1, word: 1 }]);
+  hits.sort((a, b) => a.file.localeCompare(b.file));
+  assert.deepEqual(hits, [
+    { file: "app/printed-test/terms/page.tsx", count: 0, word: 1 },
+    { file: "app/terms/page.tsx", count: 1, word: 1 },
+  ]);
+  const draft = readFileSync(join(root, "app/printed-test/terms/page.tsx"), "utf8");
+  assert.match(draft, /text-xs[^>]*>Sheetly is operated by BrainStock Co\., Ltd\. \[BRAINSTOCK_HK_ADDRESS\]/);
+  const draftMeta = draft.slice(draft.indexOf("export const metadata"), draft.indexOf("export default"));
+  assert.equal(draftMeta.includes("BrainStock"), false);
   const terms = readFileSync(join(root, "app/terms/page.tsx"), "utf8");
   assert.match(terms, /text-xs[^>]*>Sheetly is operated by BrainStock Co\. Ltd\./);
   assert.equal(terms.includes("export const metadata"), true);

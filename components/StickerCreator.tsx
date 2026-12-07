@@ -8,6 +8,7 @@ import { PhotoUpload } from "@/components/PhotoUpload";
 import { RightsConfirm } from "@/components/RightsConfirm";
 import { PhotoAdder } from "@/components/PhotoUpload";
 import { PHOTO_UPLOAD_INPUT_ID } from "@/components/UploadLink";
+import { printedVisitorLine } from "@/lib/site-copy";
 import { SignInPrompt, type SignedInResult } from "@/components/SignInPrompt";
 import { StickerSheet } from "@/components/StickerSheet";
 import type { GoogleLinkFallback } from "@/lib/auth-errors";
@@ -15,7 +16,7 @@ import { isAnonymousUser, isPermanentUser } from "@/lib/auth-user";
 import { rightsConfirmedServerSnapshot, rightsConfirmedSnapshot, subscribeRightsConfirmed, writeRightsConfirmed } from "@/lib/legal";
 import { rewriteStorageOwner } from "@/lib/guest-migrate";
 import { displaySrc } from "@/lib/image-source";
-import { markLookPainted, markLookPicked, markPhotoAdded, markPreviewsVisible } from "@/lib/preview-timing";
+import { markLookPicked, markPhotoAdded } from "@/lib/preview-timing";
 import { contentTypeForBlob, uploadPrivateImage, UploadFailure } from "@/lib/private-upload";
 import { buildSheetState, clearSheetState, loadSheetState, saveSheetState, type SheetStateSettings } from "@/lib/sheet-state";
 import type { SignInPurpose } from "@/lib/sign-in-flow";
@@ -31,7 +32,6 @@ import {
   type SheetPreset,
 } from "@/lib/sheets";
 import type { SheetBackground, SheetCount, SheetSize } from "@/lib/sticker-sheet";
-import { prepareStylePreview, releaseStylePreview, renderStylePreview } from "@/lib/style-preview-client";
 import { isStickerStyle, STICKER_STYLES, STYLE_LABELS, styleLabel, type StickerStyle } from "@/lib/sticker-styles";
 import { createClient } from "@/lib/supabase/client";
 
@@ -80,13 +80,10 @@ async function requestStyledImage(
   return { error: payload.error ?? "We couldn't style this photo. Please try again." };
 }
 
-/** What the sheet and the thumbnail show while browsing. The download path does not use this. */
+/** The sheet shows the photo as added. A saved AI result is the download, not a free filter. */
 function browseUrl(photo: SheetPhoto) {
   if (photo.style && photo.results[photo.style]) {
     return photo.results[photo.style] as string;
-  }
-  if (photo.style && photo.previews[photo.style]) {
-    return photo.previews[photo.style] as string;
   }
   return photo.previewUrl;
 }
@@ -99,15 +96,12 @@ function savedDisplayUrl(photo: SheetPhoto) {
   return photo.previewUrl;
 }
 
-function lookChoices(
-  photoUrl: string | null,
-  previews?: Partial<Record<StickerStyle, string>>,
-) {
+function lookChoices(photoUrl: string | null) {
   return [
     ...STICKER_STYLES.map((id) => ({
       id,
       name: STYLE_LABELS[id],
-      image: previews?.[id] ?? `/styles/${id}.webp`,
+      image: `/styles/${id}.webp`,
     })),
     { id: "photo", name: "Original", image: photoUrl ?? "/styles/original.svg" },
   ];
@@ -118,7 +112,6 @@ function StyleChoices({
   onChange,
   label,
   photoUrl,
-  previews,
   disabled = false,
   rightsConfirmed,
   hintId,
@@ -127,12 +120,11 @@ function StyleChoices({
   onChange: (value: string) => void;
   label: string;
   photoUrl?: string | null;
-  previews?: Partial<Record<StickerStyle, string>>;
   disabled?: boolean;
   rightsConfirmed: boolean;
   hintId: string;
 }) {
-  const options = lookChoices(photoUrl ?? null, previews);
+  const options = lookChoices(photoUrl ?? null);
 
   return (
     <fieldset
@@ -185,9 +177,11 @@ function StyleChoices({
 export function StickerCreator({
   initialSheetId,
   packNote = null,
+  printed = false,
 }: {
   initialSheetId: string | null;
   packNote?: string | null;
+  printed?: boolean;
 }) {
   const { user, loading, ensureAnonymousSession } = useAuth();
   const [photos, setPhotos] = useState<SheetPhoto[]>([]);
@@ -211,8 +205,6 @@ export function StickerCreator({
   const mountedRef = useRef(true);
   const adderRef = useRef<PhotoAdder | null>(null);
   const timedPhotosRef = useRef(new Set<string>());
-  const markedPreviewsRef = useRef(new Set<string>());
-  const paintedLooksRef = useRef(new Set<string>());
   const photoIdsRef = useRef<string[]>([]);
   const selectedIntentRef = useRef<string | null>(null);
   const ensureRef = useRef(ensureAnonymousSession);
@@ -488,82 +480,6 @@ export function StickerCreator({
     };
   }, [initialSheetId, loading, permanent]);
 
-  useEffect(() => {
-    for (const photo of photos) {
-      if (!timedPhotosRef.current.has(photo.id) || markedPreviewsRef.current.has(photo.id)) {
-        continue;
-      }
-      markedPreviewsRef.current.add(photo.id);
-      const id = photo.id;
-      requestAnimationFrame(() => markPreviewsVisible(id));
-    }
-  }, [photos]);
-
-  useEffect(() => {
-    let cancelled = false;
-    for (const photo of photos) {
-      const id = photo.id;
-      const sourceUrl = photo.previewUrl;
-      const paintOne = (style: StickerStyle) => {
-        if (photo.previews[style]) {
-          return Promise.resolve();
-        }
-        return renderStylePreview(id, sourceUrl, style)
-          .then((url) => {
-            if (cancelled || !url || !mountedRef.current) {
-              return;
-            }
-            setPhotos((current) =>
-              current.map((item) => {
-                if (item.id !== id || item.previews[style]) {
-                  return item;
-                }
-                return { ...item, previews: { ...item.previews, [style]: url } };
-              }),
-            );
-          })
-          .catch(() => undefined);
-      };
-      void (async () => {
-        await prepareStylePreview(id, sourceUrl).catch(() => undefined);
-        if (cancelled) {
-          return;
-        }
-        // The look the visitor just picked is the only paint ahead of the others.
-        if (photo.style) {
-          await paintOne(photo.style);
-        }
-        for (const style of STICKER_STYLES) {
-          if (cancelled || style === photo.style) {
-            continue;
-          }
-          await paintOne(style);
-        }
-      })();
-    }
-    return () => {
-      cancelled = true;
-    };
-  }, [photos]);
-
-  useEffect(() => {
-    for (const photo of photos) {
-      if (!photo.style || !photo.previews[photo.style]) {
-        continue;
-      }
-      const key = `${photo.id}:${photo.style}`;
-      if (paintedLooksRef.current.has(key)) {
-        continue;
-      }
-      paintedLooksRef.current.add(key);
-      const id = photo.id;
-      const style = photo.style;
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => markLookPainted(id, style));
-      });
-    }
-  }, [photos]);
-
   async function prepareSession() {
     try {
       const result = await ensureAnonymousSession();
@@ -626,7 +542,9 @@ export function StickerCreator({
       return;
     }
     const message =
-      reason && reason !== "upload" ? reason : "The upload didn't finish. You can still print this photo.";
+      reason && reason !== "upload"
+        ? printedVisitorLine(reason, printed)
+        : printedVisitorLine("The upload didn't finish. You can still print this photo.", printed);
     setPhotos((current) =>
       current.map((photo) =>
         photo.id === id ? { ...photo, uploadFailed: true, localOnly: false, error: message } : photo,
@@ -678,7 +596,6 @@ export function StickerCreator({
 
   function removePhoto(id: string) {
     setPhotoNote(null);
-    releaseStylePreview(id);
     setPhotos((current) => {
       const photo = current.find((item) => item.id === id);
       if (photo?.previewUrl.startsWith("blob:")) {
@@ -870,12 +787,6 @@ export function StickerCreator({
 
       <div className="bench-grid">
         <div id="upload" tabIndex={-1} className="sheet-stack">
-          {photos.length > 0 ? (
-            <div className="rights-slot">
-              <RightsConfirm checked={rightsConfirmed} hintId={rightsHintId} onChange={onRightsConfirmed} />
-              <p className="muted">Please don&apos;t upload characters, logos or celebrities.</p>
-            </div>
-          ) : null}
           {photos.length === 0 ? (
             <PhotoUpload
               showHeading={false}
@@ -890,30 +801,82 @@ export function StickerCreator({
               onPhotoFailed={failPhoto}
               onLimit={() => setPhotoNote(PHOTO_LIMIT_MESSAGE)}
             >
-              <DemoSheet look={demoLook} />
+              <DemoSheet />
             </PhotoUpload>
           ) : (
-            <div
-              className="stack"
-              onDragOver={(event) => {
-                event.preventDefault();
-              }}
-              onDrop={(event) => {
-                event.preventDefault();
-                const files = event.dataTransfer.files;
-                if (!files.length) {
-                  return;
-                }
-                if (photos.length >= MAX_PHOTOS) {
-                  setPhotoNote(PHOTO_LIMIT_MESSAGE);
-                  return;
-                }
-                adderRef.current?.addFiles(files);
-              }}
-            >
-              <h2>Your photos</h2>
-              <p className="muted">One photo or a bunch. Tap one, then pick its look.</p>
-              <ul className="live-photos">
+            <div className="demo-sheet photo-sheet" data-look={selected?.style ?? "photo"}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={displaySrc(browseUrl(selected ?? photos[0]))} alt="" />
+            </div>
+          )}
+        </div>
+
+        {photos.length === 0 ? (
+          <fieldset className="tray">
+            <legend>Pick a look</legend>
+            <div className="tray-grid">
+              {demoOptions.map((option) => (
+                <button
+                  key={option.id}
+                  type="button"
+                  className="chip"
+                  aria-pressed={demoLook === option.id}
+                  onClick={() => {
+                    demoLookRef.current = option.id;
+                    setDemoLook(option.id);
+                  }}
+                >
+                  {option.image ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={option.image} alt="" width={400} height={400} />
+                  ) : (
+                    <span className="chip-swatch" />
+                  )}
+                  <span>{option.name}</span>
+                </button>
+              ))}
+            </div>
+          </fieldset>
+        ) : selected ? (
+          <StyleChoices
+            label={`Style for photo ${selectedIndex + 1}`}
+            value={selected.style ?? "photo"}
+            photoUrl={displaySrc(selected.previewUrl)}
+            disabled={finishing}
+            rightsConfirmed={rightsConfirmed}
+            hintId={rightsHintId}
+            onChange={(value) => chooseStyle(selected.id, value)}
+          />
+        ) : null}
+      </div>
+
+      {photos.length > 0 ? (
+        <div className="with-photo">
+          <div className="rights-slot">
+            <RightsConfirm checked={rightsConfirmed} hintId={rightsHintId} onChange={onRightsConfirmed} />
+            <p className="muted">Please don&apos;t upload characters, logos or celebrities.</p>
+          </div>
+          <div
+            className="photos-block"
+            onDragOver={(event) => {
+              event.preventDefault();
+            }}
+            onDrop={(event) => {
+              event.preventDefault();
+              const files = event.dataTransfer.files;
+              if (!files.length) {
+                return;
+              }
+              if (photos.length >= MAX_PHOTOS) {
+                setPhotoNote(PHOTO_LIMIT_MESSAGE);
+                return;
+              }
+              adderRef.current?.addFiles(files);
+            }}
+          >
+            <h2>Your photos</h2>
+            <p className="muted">One photo or a bunch. Tap one, then pick its look.</p>
+            <ul className="live-photos">
                 {photos.map((photo, index) => {
                   const styling = finishing && Boolean(photo.style && !photo.results[photo.style]);
                   const active = photo.id === selected?.id;
@@ -933,11 +896,6 @@ export function StickerCreator({
                           <img
                             src={displaySrc(browseUrl(photo))}
                             alt=""
-                            data-look-preview={
-                              photo.style && !photo.results[photo.style] && photo.previews[photo.style]
-                                ? photo.style
-                                : undefined
-                            }
                           />
                         </span>
                         <span className="thumb-label">{styleLabel(photo.style) ?? "Original"}</span>
@@ -999,9 +957,6 @@ export function StickerCreator({
                   {PHOTO_LIMIT_MESSAGE}
                 </p>
               ) : null}
-              {selected?.style ? (
-                <p className="look-note muted">Quick preview, your download is freshly drawn.</p>
-              ) : null}
               {photos.length > 1 ? (
                 <button
                   type="button"
@@ -1012,51 +967,9 @@ export function StickerCreator({
                   Use on every photo
                 </button>
               ) : null}
-            </div>
-          )}
-        </div>
-
-        {photos.length === 0 ? (
-          <fieldset className="tray">
-            <legend>Pick a look</legend>
-            <div className="tray-grid">
-              {demoOptions.map((option) => (
-                <button
-                  key={option.id}
-                  type="button"
-                  className="chip"
-                  aria-pressed={demoLook === option.id}
-                  onClick={() => {
-                    demoLookRef.current = option.id;
-                    setDemoLook(option.id);
-                  }}
-                >
-                  {option.image ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={option.image} alt="" width={400} height={400} />
-                  ) : (
-                    <span className="chip-swatch" />
-                  )}
-                  <span>{option.name}</span>
-                </button>
-              ))}
-            </div>
-          </fieldset>
-        ) : selected ? (
-          <div className="stack">
-            <StyleChoices
-              label={`Style for photo ${selectedIndex + 1}`}
-              value={selected.style ?? "photo"}
-              photoUrl={displaySrc(selected.previewUrl)}
-              previews={selected.previews}
-              disabled={finishing}
-              rightsConfirmed={rightsConfirmed}
-              hintId={rightsHintId}
-              onChange={(value) => chooseStyle(selected.id, value)}
-            />
           </div>
-        ) : null}
-      </div>
+        </div>
+      ) : null}
 
       {photos.length > 0 ? (
         <StickerSheet

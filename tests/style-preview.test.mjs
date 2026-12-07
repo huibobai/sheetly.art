@@ -144,14 +144,13 @@ test("the same photo and look render the same pixels", () => {
   assert.deepEqual(first.data, second.data);
 });
 
-test("preview code does not call the model, and the maker shows the honest label", () => {
+test("the free filter is not on the maker, and the download path still asks for a style", () => {
   const core = readFileSync(new URL("../lib/style-preview.ts", import.meta.url), "utf8");
-  const client = readFileSync(new URL("../lib/style-preview-client.ts", import.meta.url), "utf8");
-  const worker = readFileSync(new URL("../lib/style-preview.worker.ts", import.meta.url), "utf8");
   const creator = readFileSync(new URL("../components/StickerCreator.tsx", import.meta.url), "utf8");
-  assert.doesNotMatch(`${core}\n${client}\n${worker}`, /fetch\(\s*["'`]\/api\/generate|fal\.subscribe\(/);
-  assert.match(creator, /Quick preview, your download is freshly drawn\./);
-  assert.match(creator, /renderStylePreview/);
+  const page = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(core, /fetch\(\s*["'`]\/api\/generate|fal\.subscribe\(/);
+  assert.doesNotMatch(creator, /style-preview-client|renderStylePreview|Quick preview, your download is freshly drawn/);
+  assert.doesNotMatch(page, /style-preview-client|renderStylePreview/);
   assert.match(creator, /artworks=\{photos\.map\(browseUrl\)\}/);
   assert.match(creator, /displayUrl: savedDisplayUrl\(photo\)/);
   assert.match(creator, /requestStyledImage/);

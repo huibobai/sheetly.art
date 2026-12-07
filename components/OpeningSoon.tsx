@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { WaitlistForm } from "@/components/WaitlistForm";
 import { isPrelaunch } from "@/lib/launch";
+import { siteCopy } from "@/lib/site-copy";
 import type { WaitlistSource } from "@/lib/waitlist";
 
 export function OpeningSoon({
@@ -12,12 +13,28 @@ export function OpeningSoon({
 }) {
   const Title = heading;
 
+  const copy = siteCopy();
+
+  if (copy.printed) {
+    return (
+      <section className="band">
+        <div className="container stack-lg">
+          <Title>Order a sheet</Title>
+          <p className="lead">An A5 sticker sheet. $19.99, shipped in the US. A person checks every sheet before it prints.</p>
+          <Link href="/printed-test" className="btn btn-primary">
+            Order a sheet
+          </Link>
+        </div>
+      </section>
+    );
+  }
+
   if (!isPrelaunch()) {
     return (
       <section className="band">
         <div className="container stack-lg">
           <Title>Sheetly is open</Title>
-          <p className="lead">Make a sticker sheet on the home page. You can download it and print it at home.</p>
+          <p className="lead">{copy.openingLead}</p>
           <Link href="/" className="btn btn-primary">
             Make a sheet
           </Link>
@@ -30,12 +47,9 @@ export function OpeningSoon({
     <section id="opening-soon" aria-labelledby="opening-soon-heading" className="band">
       <div className="container stack-lg">
         <div className="section-head">
-          <p className="prelaunch-badge">Opening soon</p>
-          <Title id="opening-soon-heading">Sheetly is opening soon</Title>
-          <p className="lead">
-            You can try the sticker maker and download a sheet to print at home. Printed sheets are not for sale yet,
-            and there is no checkout.
-          </p>
+          <p className="prelaunch-badge">{copy.bannerBadge}</p>
+          <Title id="opening-soon-heading">{copy.printed ? "We print and ship" : "Sheetly is opening soon"}</Title>
+          <p className="lead">{copy.openingSoonLead}</p>
         </div>
         <WaitlistForm source={source} />
       </div>

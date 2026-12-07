@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Env } from "./launch";
+import { siteCopy } from "./site-copy";
 import { absoluteUrl } from "./waitlist-token";
 
 export const DEFAULT_WAITLIST_FROM = "Sheetly <hello@send.sheetly.art>";
@@ -162,7 +163,7 @@ function makerHome(origin: string): { text: string; html: string } {
   const base = origin.replace(/\/+$/, "");
   const href = absoluteUrl(base, "/");
   const lead = "The sticker maker is open now, try it at";
-  const tail = "Printed sheets are coming soon.";
+  const tail = siteCopy().emailTail;
   return {
     text: `${lead} ${base}. ${tail}`,
     html: `${lead} <a href="${escapeHtml(href)}">sheetly.art</a>. ${tail}`,
