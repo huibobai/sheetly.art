@@ -50,3 +50,6 @@ on conflict (id) do update
 
 -- No anon or authenticated policies. The service role bypasses RLS.
 -- Private bucket. Objects are not public URLs.
+-- Pathnames stored in source_path and proof_path, never a public URL:
+--   sheet-orders/<uuid>/source.jpg  buyer photo, read only for the one redo
+--   sheet-orders/<uuid>/proof.jpg   proof image served through the signed route

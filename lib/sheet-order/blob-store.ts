@@ -21,15 +21,16 @@ async function readPrivate(pathname: string, blobToken: string): Promise<{ bytes
 }
 
 async function writePrivate(pathname: string, body: Buffer | string, contentType: string, blobToken: string, etag: string | null): Promise<PutResult> {
+  const overwrite = etag === "overwrite";
   try {
     const saved = await put(pathname, body, {
       access: "private",
       token: blobToken,
       contentType,
       addRandomSuffix: false,
-      allowOverwrite: etag !== null,
+      allowOverwrite: overwrite || etag !== null,
       cacheControlMaxAge: 60,
-      ...(etag ? { ifMatch: etag } : {}),
+      ...(etag && !overwrite ? { ifMatch: etag } : {}),
     });
     return { ok: true, etag: saved.etag };
   } catch (error) {
@@ -77,7 +78,7 @@ export function blobOrderStore(env: Env): OrderStore | null {
       if (pathname.includes("://") || bytes.length > BYTE_CAP) {
         return false;
       }
-      const saved = await writePrivate(pathname, bytes, "image/jpeg", blobToken, null);
+      const saved = await writePrivate(pathname, bytes, "image/jpeg", blobToken, "overwrite");
       return saved.ok;
     },
     async readSeedCount() {

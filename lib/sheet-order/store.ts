@@ -18,3 +18,7 @@ export function orderJsonPath(id: string): string {
 export function orderProofPath(id: string): string {
   return `sheet-orders/${id}/proof.jpg`;
 }
+
+export function orderSourcePath(id: string): string {
+  return `sheet-orders/${id}/source.jpg`;
+}

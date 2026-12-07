@@ -103,7 +103,7 @@ export function nextApproved(order: SheetOrder, nowIso: string): SheetOrder | "a
   return { ...order, status: "in_review", approvedAt: nowIso, updatedAt: nowIso };
 }
 
-/** One redo. The stored proof stays. This does not call a model. */
+/** Claim the one redo before any model call. A second claim is refused. */
 export function nextRedo(order: SheetOrder, nowIso: string): SheetOrder | "already" | null {
   if (order.redoUsed) {
     return "already";

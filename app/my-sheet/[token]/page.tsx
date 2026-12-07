@@ -5,28 +5,35 @@ import { RETURNS_LINE } from "@/lib/printed-test/email";
 import { printedTestEnabled } from "@/lib/printed-test/gate";
 import { loadSheetView } from "@/lib/sheet-order/actions";
 import { blobOrderStore } from "@/lib/sheet-order/blob-store";
+import { readSheetToken } from "@/lib/sheet-order/token";
 import { CONTACT_EMAIL } from "@/lib/site-contact";
 
-export const metadata = {
-  title: "Your sheet · sheetly.art",
-  robots: { index: false, follow: false },
-  referrer: "no-referrer" as const,
-};
+export async function generateMetadata({ params }: { params: Promise<{ token: string }> }) {
+  const { token } = await params;
+  if (!printedTestEnabled() || !readSheetToken(token, process.env)) {
+    notFound();
+  }
+  return {
+    title: "Your sheet · sheetly.art",
+    robots: { index: false, follow: false },
+    referrer: "no-referrer" as const,
+  };
+}
 
-export default function Page({ params }: { params: Promise<{ token: string }> }) {
+export default async function Page({ params }: { params: Promise<{ token: string }> }) {
+  const { token } = await params;
+  if (!printedTestEnabled() || !readSheetToken(token, process.env)) {
+    notFound();
+  }
   return (
     <Suspense fallback={null}>
-      <Gate params={params} />
+      <OrderBody token={token} />
     </Suspense>
   );
 }
 
-async function Gate({ params }: { params: Promise<{ token: string }> }) {
+async function OrderBody({ token }: { token: string }) {
   await connection();
-  if (!printedTestEnabled()) {
-    notFound();
-  }
-  const { token } = await params;
   const store = blobOrderStore(process.env);
   const loaded = store ? await loadSheetView(store, token, process.env) : null;
   if (!loaded) {

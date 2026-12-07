@@ -3,7 +3,9 @@ import { printedMessage, sendPrintedMessage } from "@/lib/printed-test/email";
 import { persistPrintedSheet } from "@/lib/sheet-order/actions";
 import { blobOrderStore } from "@/lib/sheet-order/blob-store";
 import { printedTestEnabled } from "@/lib/printed-test/gate";
+import { decodeImage } from "@/lib/printed-test/image";
 import { markPaid } from "@/lib/printed-test/order";
+import { orderSourcePath } from "@/lib/sheet-order/store";
 import { capturePrintedPayPalOrder } from "@/lib/printed-test/paypal";
 import { loadPrintedOrders, savePrintedOrders, upsertOrder } from "@/lib/printed-test/session";
 import { isPayPalOrderId } from "@/lib/paypal";
@@ -21,9 +23,11 @@ export async function POST(request: Request) {
     return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
   }
   let orderId = "";
+  let source: Buffer | null = null;
   try {
-    const body = (await request.json()) as { orderId?: unknown };
+    const body = (await request.json()) as { orderId?: unknown; image?: unknown };
     orderId = typeof body.orderId === "string" ? body.orderId : "";
+    source = decodeImage(body.image);
   } catch {
     orderId = "";
   }
@@ -52,7 +56,15 @@ export async function POST(request: Request) {
   if (!paid.replay) {
     const store = blobOrderStore(env);
     if (store) {
-      await persistPrintedSheet(store, paid.order);
+      let sourcePath: string | null = null;
+      if (source) {
+        sourcePath = orderSourcePath(paid.order.id);
+        const kept = await store.writeBytes(sourcePath, source);
+        if (!kept) {
+          sourcePath = null;
+        }
+      }
+      await persistPrintedSheet(store, paid.order, { sourcePath });
     }
     await sendPrintedMessage(printedMessage("paid", paid.order.id, env, request.url), env, fetch, paid.order.id);
   }

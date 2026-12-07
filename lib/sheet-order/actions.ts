@@ -1,9 +1,10 @@
 import type { Env } from "@/lib/download-secret";
 import { PRINTED_TEST_INBOX, printedOrderHref } from "@/lib/printed-test/email";
 import type { PrintedOrder } from "@/lib/printed-test/order";
-import { proofObjectPath } from "@/lib/printed-test/proof-file";
+import { proofObjectPath, readFalImage } from "@/lib/printed-test/proof-file";
+import { readAiCalls, runStyledProof, writeAiCalls, type ProofRunner } from "@/lib/printed-test/proof";
 import { nextApproved, nextRedo, statusRank, type SheetOrder } from "@/lib/sheet-order/record";
-import { orderProofPath, type OrderStore } from "@/lib/sheet-order/store";
+import { orderProofPath, orderSourcePath, type OrderStore } from "@/lib/sheet-order/store";
 import { readSheetToken } from "@/lib/sheet-order/token";
 
 export const SEED_SOURCE_ORDER_ID = "8acdf235-980a-48b2-b9c3-b200003f671e";
@@ -99,19 +100,58 @@ export async function approveSheet(store: OrderStore, token: string, env: Env, n
   return saveTransition(store, opened.orderId, nextApproved, nowMs);
 }
 
-export async function redoSheet(store: OrderStore, token: string, env: Env, nowMs = Date.now()) {
+export async function redoSheet(
+  store: OrderStore,
+  token: string,
+  env: Env,
+  nowMs = Date.now(),
+  hooks?: { runner?: ProofRunner; readImage?: (url: string) => Promise<Buffer | null> },
+) {
   const opened = readSheetToken(token, env, nowMs);
   if (!opened) {
     return { ok: false as const, status: 404 };
   }
-  return saveTransition(store, opened.orderId, nextRedo, nowMs);
+  const claimed = await saveTransition(store, opened.orderId, nextRedo, nowMs);
+  if (!claimed.ok || !claimed.changed) {
+    return claimed;
+  }
+  const source = claimed.order.sourcePath ? await store.readBytes(claimed.order.sourcePath) : null;
+  if (!source) {
+    return { ok: false as const, status: 503 };
+  }
+  const proof = await runStyledProof({
+    env,
+    look: "cartoon",
+    bytes: source,
+    usedCalls: readAiCalls(),
+    runner: hooks?.runner,
+  });
+  if (!proof.ok) {
+    return { ok: false as const, status: proof.reason === "cap" ? 429 : 503 };
+  }
+  writeAiCalls(proof.calls);
+  const readImage = hooks?.readImage ?? readFalImage;
+  const bytes = await readImage(proof.url);
+  if (!bytes || !claimed.order.proofPath) {
+    return { ok: false as const, status: 502 };
+  }
+  const written = await store.writeBytes(claimed.order.proofPath, bytes);
+  if (!written) {
+    return { ok: false as const, status: 503 };
+  }
+  return claimed;
 }
 
 export function sheetLink(env: Env, orderId: string, requestUrl?: string, nowMs = Date.now()): string | null {
   return printedOrderHref(env, orderId, requestUrl, nowMs);
 }
 
-export async function persistPrintedSheet(store: OrderStore, order: PrintedOrder, nowMs = Date.now()): Promise<boolean> {
+export async function persistPrintedSheet(
+  store: OrderStore,
+  order: PrintedOrder,
+  options?: { nowMs?: number; sourcePath?: string | null },
+): Promise<boolean> {
+  const nowMs = options?.nowMs ?? Date.now();
   const existing = await store.get(order.id);
   if (existing && statusRank(existing.order.status) > statusRank(order.status)) {
     return true;
@@ -125,7 +165,7 @@ export async function persistPrintedSheet(store: OrderStore, order: PrintedOrder
     redoUsed: order.redoUsed,
     approvedAt: order.approvedAt,
     proofPath: order.proofAttempts > 0 ? (existing?.order.proofPath ?? proofObjectPath(order.id)) : null,
-    sourcePath: existing?.order.sourcePath ?? null,
+    sourcePath: options?.sourcePath ?? existing?.order.sourcePath ?? null,
     buyerEmail: PRINTED_TEST_INBOX,
     createdAt: order.createdAt,
     updatedAt: new Date(nowMs).toISOString(),
@@ -161,20 +201,22 @@ export async function seedSheetOrder(input: {
     }
     const id = input.orderId ?? crypto.randomUUID();
     const proofPath = orderProofPath(id);
-    const written = await input.store.writeBytes(proofPath, input.sourceBytes);
-    if (!written) {
+    const sourcePath = orderSourcePath(id);
+    const proofWritten = await input.store.writeBytes(proofPath, input.sourceBytes);
+    const sourceWritten = await input.store.writeBytes(sourcePath, input.sourceBytes);
+    if (!proofWritten || !sourceWritten) {
       return { status: 503, body: { error: "The test order could not be saved." } };
     }
     const order: SheetOrder = {
       id,
       status: "proof_ready",
-      look: "photo",
+      look: "cartoon",
       linkGeneration: 1,
       proofAttempts: 1,
       redoUsed: false,
       approvedAt: null,
       proofPath,
-      sourcePath: null,
+      sourcePath,
       buyerEmail: PRINTED_TEST_INBOX,
       createdAt: new Date(nowMs).toISOString(),
       updatedAt: new Date(nowMs).toISOString(),

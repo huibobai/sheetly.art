@@ -59,10 +59,11 @@ export function PrintedReturn() {
     setBusy(true);
     setNote(null);
     try {
+      const image = sessionStorage.getItem(`sheetly-printed-photo:${orderId}`);
       const response = await fetch("/api/printed-test/capture", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ orderId }),
+        body: JSON.stringify(image ? { orderId, image } : { orderId }),
       });
       const body = (await response.json()) as { error?: string; status?: string };
       if (!response.ok) {

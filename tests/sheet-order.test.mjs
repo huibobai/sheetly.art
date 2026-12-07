@@ -6,7 +6,9 @@ import { RETURNS_LINE } from "../lib/printed-test/email.ts";
 import { maySubmitForFulfilment } from "../lib/printed-test/order.ts";
 import { siteCopy } from "../lib/site-copy.ts";
 import { approveSheet, loadSheetView, redoSheet, seedSheetOrder, SEED_CAP } from "../lib/sheet-order/actions.ts";
+import { sheetLinkDenial } from "../lib/sheet-order/gate.ts";
 import { memoryOrderStore, orderHasPublicUrl } from "../lib/sheet-order/memory-store.ts";
+import { proofImageResponse } from "../lib/sheet-order/proof-image.ts";
 import { mintSheetToken, readSheetToken, SHEET_ORDER_TTL_SECONDS } from "../lib/sheet-order/token.ts";
 
 const env = {
@@ -59,16 +61,28 @@ test("approve and redo are conditional, and approve does not print", async () =>
   assert.equal(JSON.stringify(loaded.view).includes("://"), false);
   const stored = await store.get(orderId);
   assert.equal(stored.order.buyerEmail, "delivered@resend.dev");
+  assert.equal(stored.order.look, "cartoon");
   assert.equal(orderHasPublicUrl(stored.order), false);
   const bytes = await store.readBytes(stored.order.proofPath);
+  const source = await store.readBytes(stored.order.sourcePath);
   assert.equal(bytes.toString(), jpeg().toString());
+  assert.equal(source.toString(), jpeg().toString());
 
-  const firstRedo = await redoSheet(store, token, env, now);
+  let calls = 0;
+  const runner = async () => {
+    calls += 1;
+    return { url: "https://v3.fal.media/files/redo.jpg" };
+  };
+  const readImage = async () => Buffer.from("redrawn-proof-bytes-0123456789abcd");
+  const firstRedo = await redoSheet(store, token, env, now, { runner, readImage });
+  assert.equal(calls, 1);
   assert.equal(firstRedo.changed, true);
-  const secondRedo = await redoSheet(store, token, env, now);
+  const secondRedo = await redoSheet(store, token, env, now, { runner, readImage });
+  assert.equal(calls, 1);
   assert.equal(secondRedo.changed, false);
   assert.equal(secondRedo.order.redoUsed, true);
   assert.equal((await store.get(orderId)).order.proofAttempts, 2);
+  assert.equal((await store.readBytes(stored.order.proofPath)).toString(), "redrawn-proof-bytes-0123456789abcd");
 
   const approved = await approveSheet(store, token, env, now);
   assert.equal(approved.order.status, "in_review");
@@ -104,7 +118,7 @@ test("the seed cap stops at five and the route stays closed without the flag", a
   const blob = readFileSync(new URL("../lib/sheet-order/blob-store.ts", import.meta.url), "utf8");
   assert.match(blob, /access: "private"/);
   assert.equal(blob.includes('access: "public"'), false);
-  const proof = readFileSync(new URL("../app/api/my-sheet/[token]/proof/route.ts", import.meta.url), "utf8");
+  const proof = readFileSync(new URL("../lib/sheet-order/proof-image.ts", import.meta.url), "utf8");
   assert.match(proof, /cache-control": "private, no-store"/);
   assert.equal(proof.includes("downloadUrl"), false);
   assert.equal(proof.includes("blob.vercel-storage.com"), false);
@@ -119,6 +133,35 @@ test("the seed cap stops at five and the route stays closed without the flag", a
   const terms = siteCopy({ SHEETLY_PRINTED_TEST: "1", VERCEL_ENV: "preview" }).termsDelivery;
   assert.equal(terms.includes(RETURNS_LINE), true);
   assert.equal(page.includes(RETURNS_LINE) || page.includes("RETURNS_LINE"), true);
+});
+
+test("a bad sheet token is an HTTP 404 before the page streams", async () => {
+  const raw = "8acdf235-980a-48b2-b9c3-b200003f671e";
+  const token = mintSheetToken(env, raw, 1, now);
+  const bad = sheetLinkDenial(`/my-sheet/not-a-token`, env, now);
+  const idOnly = sheetLinkDenial(`/my-sheet/${raw}`, env, now);
+  const expired = sheetLinkDenial(`/my-sheet/${token}`, env, now + SHEET_ORDER_TTL_SECONDS * 1000);
+  const proof = sheetLinkDenial(`/api/my-sheet/${raw}/proof`, env, now);
+  const open = sheetLinkDenial(`/my-sheet/${token}`, env, now);
+  assert.equal(bad.status, 404);
+  assert.equal(idOnly.status, 404);
+  assert.equal(expired.status, 404);
+  assert.equal(proof.status, 404);
+  assert.equal(open, null);
+  const image = await proofImageResponse(raw, env, memoryOrderStore(), now);
+  assert.equal(image.status, 404);
+  const flagged = sheetLinkDenial(`/my-sheet/${token}`, { ...env, VERCEL_ENV: "production" }, now);
+  assert.equal(flagged.status, 404);
+  const page = readFileSync(new URL("../app/my-sheet/[token]/page.tsx", import.meta.url), "utf8");
+  const gate = page.indexOf("if (!printedTestEnabled() || !readSheetToken(token, process.env))");
+  const suspense = page.indexOf("<Suspense");
+  assert.equal(gate > -1 && gate < suspense, true);
+  const actions = readFileSync(new URL("../lib/sheet-order/actions.ts", import.meta.url), "utf8");
+  const seedStart = actions.indexOf("export async function seedSheetOrder");
+  assert.equal(actions.slice(seedStart).includes("runStyledProof"), false);
+  assert.equal(actions.includes("cookies("), false);
+  const proxy = readFileSync(new URL("../proxy.ts", import.meta.url), "utf8");
+  assert.equal(proxy.indexOf("const denied = sheetLinkDenial") < proxy.indexOf("const supabase = createServerClient"), true);
 });
 
 test("checkout paths stay closed with no prefix leak onto the sheet page", () => {
