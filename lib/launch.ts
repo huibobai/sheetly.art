@@ -49,6 +49,7 @@ const PRIVATE_PREFIXES = [
   "/auth",
   "/api",
   "/printed-test",
+  "/my-sheet",
   "/pack/return",
 ] as const;
 
