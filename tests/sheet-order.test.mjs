@@ -1,0 +1,134 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { isBlockedOrderPath } from "../lib/launch.ts";
+import { RETURNS_LINE } from "../lib/printed-test/email.ts";
+import { maySubmitForFulfilment } from "../lib/printed-test/order.ts";
+import { siteCopy } from "../lib/site-copy.ts";
+import { approveSheet, loadSheetView, redoSheet, seedSheetOrder, SEED_CAP } from "../lib/sheet-order/actions.ts";
+import { memoryOrderStore, orderHasPublicUrl } from "../lib/sheet-order/memory-store.ts";
+import { mintSheetToken, readSheetToken, SHEET_ORDER_TTL_SECONDS } from "../lib/sheet-order/token.ts";
+
+const env = {
+  DOWNLOAD_SIGNING_SECRET: "test-secret",
+  SHEETLY_PRINTED_TEST: "1",
+  VERCEL_ENV: "preview",
+  VERCEL_BRANCH_URL: "sheetly-art-git-feat-printed-only-test-brain-stock.vercel.app",
+  NEXT_PUBLIC_SITE_URL: "https://www.sheetly.art",
+};
+const now = 1_700_000_000_000;
+const orderId = "8acdf235-980a-48b2-b9c3-b200003f671e";
+
+function jpeg() {
+  return Buffer.from("jpeg-proof-bytes-0123456789abcdef");
+}
+
+test("a sheet link lasts 90 days and a raw order id is not a token", () => {
+  const token = mintSheetToken(env, orderId, 1, now);
+  assert.ok(token);
+  assert.equal(readSheetToken(token, env, now)?.orderId, orderId);
+  assert.equal(readSheetToken(orderId, env, now), null);
+  assert.equal(readSheetToken(`${token}x`, env, now), null);
+  assert.equal(readSheetToken(token, env, now + SHEET_ORDER_TTL_SECONDS * 1000 - 1)?.orderId, orderId);
+  assert.equal(readSheetToken(token, env, now + SHEET_ORDER_TTL_SECONDS * 1000), null);
+  assert.equal(readSheetToken(token, { DOWNLOAD_SIGNING_SECRET: "other" }, now), null);
+  assert.equal(SHEET_ORDER_TTL_SECONDS, 90 * 24 * 60 * 60);
+});
+
+test("approve and redo are conditional, and approve does not print", async () => {
+  const store = memoryOrderStore();
+  const seeded = await seedSheetOrder({
+    store,
+    env,
+    sourceBytes: jpeg(),
+    nowMs: now,
+    orderId,
+  });
+  assert.equal(seeded.status, 200);
+  assert.equal(seeded.body.orderId, orderId);
+  assert.equal(seeded.body.mySheetLink.includes("/my-sheet/"), true);
+  assert.equal(seeded.body.mySheetLink.includes("_vercel_share"), false);
+  assert.equal(seeded.body.mySheetLink.includes("/printed-test"), false);
+  const token = new URL(seeded.body.mySheetLink).pathname.split("/").pop();
+  const loaded = await loadSheetView(store, token, env, now);
+  assert.equal(loaded.view.heading, "Proof ready");
+  assert.equal(loaded.view.canApprove, true);
+  assert.equal(loaded.view.canRedo, true);
+  assert.equal(loaded.view.proofHref.startsWith("/api/my-sheet/"), true);
+  assert.equal(JSON.stringify(loaded.view).includes("delivered@resend.dev"), false);
+  assert.equal(JSON.stringify(loaded.view).includes("://"), false);
+  const stored = await store.get(orderId);
+  assert.equal(stored.order.buyerEmail, "delivered@resend.dev");
+  assert.equal(orderHasPublicUrl(stored.order), false);
+  const bytes = await store.readBytes(stored.order.proofPath);
+  assert.equal(bytes.toString(), jpeg().toString());
+
+  const firstRedo = await redoSheet(store, token, env, now);
+  assert.equal(firstRedo.changed, true);
+  const secondRedo = await redoSheet(store, token, env, now);
+  assert.equal(secondRedo.changed, false);
+  assert.equal(secondRedo.order.redoUsed, true);
+  assert.equal((await store.get(orderId)).order.proofAttempts, 2);
+
+  const approved = await approveSheet(store, token, env, now);
+  assert.equal(approved.order.status, "in_review");
+  const again = await approveSheet(store, token, env, now);
+  assert.equal(again.changed, false);
+  assert.equal(again.order.status, "in_review");
+  const after = await loadSheetView(store, token, env, now);
+  assert.equal(after.view.heading, "In review");
+  assert.match(after.view.note, /You approved the proof/);
+  assert.match(after.view.note, /not sent to print/);
+  assert.equal(after.view.canApprove, false);
+  assert.equal(maySubmitForFulfilment(), false);
+  assert.equal(await loadSheetView(store, orderId, env, now), null);
+});
+
+test("the seed cap stops at five and the route stays closed without the flag", async () => {
+  const store = memoryOrderStore();
+  for (let i = 0; i < SEED_CAP; i += 1) {
+    const seeded = await seedSheetOrder({ store, env, sourceBytes: jpeg(), nowMs: now });
+    assert.equal(seeded.status, 200, String(i));
+  }
+  const blocked = await seedSheetOrder({ store, env, sourceBytes: jpeg(), nowMs: now });
+  assert.equal(blocked.status, 429);
+  const missing = await seedSheetOrder({ store, env, sourceBytes: null, nowMs: now });
+  assert.equal(missing.status, 404);
+
+  const route = readFileSync(new URL("../app/api/printed-test/seed-order/route.ts", import.meta.url), "utf8");
+  assert.match(route, /printedTestEnabled\(\)/);
+  assert.match(route, /status: 404/);
+  for (const word of ["@fal-ai", "fal.media", "runStyledProof", "printful", "paypal", 'access: "public"', "access: 'public'"]) {
+    assert.equal(route.includes(word), false, word);
+  }
+  const blob = readFileSync(new URL("../lib/sheet-order/blob-store.ts", import.meta.url), "utf8");
+  assert.match(blob, /access: "private"/);
+  assert.equal(blob.includes('access: "public"'), false);
+  const proof = readFileSync(new URL("../app/api/my-sheet/[token]/proof/route.ts", import.meta.url), "utf8");
+  assert.match(proof, /cache-control": "private, no-store"/);
+  assert.equal(proof.includes("downloadUrl"), false);
+  assert.equal(proof.includes("blob.vercel-storage.com"), false);
+  const action = readFileSync(new URL("../app/api/my-sheet/[token]/route.ts", import.meta.url), "utf8");
+  assert.equal(action.includes("printful"), false);
+  assert.equal(action.includes("runStyledProof"), false);
+  const page = readFileSync(new URL("../app/my-sheet/[token]/page.tsx", import.meta.url), "utf8");
+  assert.match(page, /if \(!loaded\) \{\s*notFound\(\);/);
+  assert.equal(page.includes("\u2014"), false);
+  assert.match(page, /CONTACT_EMAIL/);
+  assert.equal(readFileSync(new URL("../lib/site-contact.ts", import.meta.url), "utf8").includes('contact@sheetly.art'), true);
+  const terms = siteCopy({ SHEETLY_PRINTED_TEST: "1", VERCEL_ENV: "preview" }).termsDelivery;
+  assert.equal(terms.includes(RETURNS_LINE), true);
+  assert.equal(page.includes(RETURNS_LINE) || page.includes("RETURNS_LINE"), true);
+});
+
+test("checkout paths stay closed with no prefix leak onto the sheet page", () => {
+  for (const path of ["/order", "/orders", "/checkout", "/buy", "/cart", "/pay", "/payment", "/payments", "/api/checkout", "/api/order"]) {
+    assert.equal(isBlockedOrderPath(path), true, path);
+  }
+  assert.equal(isBlockedOrderPath("/my-sheet"), false);
+  assert.equal(isBlockedOrderPath("/my-sheet/signed-token"), false);
+  assert.equal(isBlockedOrderPath("/api/my-sheet/signed-token/proof"), false);
+  const proxy = readFileSync(new URL("../proxy.ts", import.meta.url), "utf8");
+  assert.equal(proxy.includes("isPrelaunch() && isBlockedOrderPath"), false);
+  assert.match(proxy, /if \(isBlockedOrderPath\(request\.nextUrl\.pathname\)\)/);
+});

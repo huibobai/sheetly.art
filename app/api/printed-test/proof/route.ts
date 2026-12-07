@@ -6,6 +6,8 @@ import { approveForReview, markProofReady, proofStep } from "@/lib/printed-test/
 import { readAiCalls, runStyledProof, writeAiCalls } from "@/lib/printed-test/proof";
 import { proofImageHref, putProofJpeg, readFalImage } from "@/lib/printed-test/proof-file";
 import { loadPrintedOrders, savePrintedOrders, upsertOrder } from "@/lib/printed-test/session";
+import { persistPrintedSheet } from "@/lib/sheet-order/actions";
+import { blobOrderStore } from "@/lib/sheet-order/blob-store";
 
 export const maxDuration = 60;
 
@@ -45,6 +47,10 @@ export async function POST(request: Request) {
     const saved = await savePrintedOrders(upsertOrder(orders, next), env);
     if (!saved) {
       return json({ error: "That proof could not be updated." }, 503);
+    }
+    const store = blobOrderStore(env);
+    if (store) {
+      await persistPrintedSheet(store, next);
     }
     await sendPrintedMessage(printedMessage("approved", next.id, env, request.url), env, fetch, next.id);
     await sendPrintedMessage(printedMessage("in_review", next.id, env, request.url), env, fetch, next.id);
@@ -93,6 +99,10 @@ export async function POST(request: Request) {
   const saved = await savePrintedOrders(upsertOrder(orders, next), env);
   if (!saved) {
     return json({ error: "That proof could not be updated." }, 503);
+  }
+  const store = blobOrderStore(env);
+  if (store) {
+    await persistPrintedSheet(store, next);
   }
   await sendPrintedMessage(printedMessage("proof_ready", next.id, env, request.url), env, fetch, next.id);
   return json(

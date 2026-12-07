@@ -31,10 +31,12 @@ test("the printed test stays off in production and off the public checkout paths
   assert.equal(printedTestEnabled({ SHEETLY_PRINTED_TEST: "1" }), true);
   assert.equal(printedTestEnabled({ SHEETLY_PRINTED_TEST: "1", VERCEL_ENV: "production" }), false);
   assert.equal(printedTestEnabled({ SHEETLY_PRINTED_TEST: "1", VERCEL_ENV: "preview" }), true);
-  for (const path of ["/checkout", "/order", "/orders", "/buy", "/cart", "/pay", "/payment", "/api/checkout", "/api/order"]) {
+  for (const path of ["/checkout", "/order", "/orders", "/orders/1", "/buy", "/cart", "/pay", "/payment", "/payments", "/api/checkout", "/api/order", "/api/orders/abc"]) {
     assert.equal(isBlockedOrderPath(path), true, path);
   }
-  assert.equal(isBlockedOrderPath("/printed-test"), false);
+  for (const path of ["/printed-test", "/my-sheet", "/my-sheet/signed-token", "/api/my-sheet", "/api/my-sheet/signed-token", "/ordering", "/order-sheet"]) {
+    assert.equal(isBlockedOrderPath(path), false, path);
+  }
   assert.equal(printedDatabaseBlocked("https://kryvetmamtmjoognrtuj.supabase.co"), true);
   assert.equal(printedDatabaseBlocked("https://rufxzlbcewgzjwwpdsfw.supabase.co"), true);
   assert.equal(printedDatabaseBlocked("https://jbgvcoqjqdojbfezndwt.supabase.co"), true);
@@ -151,42 +153,48 @@ test("preview order links use the branch host and production never uses the prev
     VERCEL_BRANCH_URL: branch,
     VERCEL_URL: "sheetly-c9efr3faa-brain-stock.vercel.app",
     NEXT_PUBLIC_SITE_URL: "https://www.sheetly.art",
+    DOWNLOAD_SIGNING_SECRET: "test-secret",
   };
   const requestUrl = `https://${env.VERCEL_URL}/api/printed-test/capture?_vercel_share=share-token&order=${orderId}`;
-  const expected = `https://${branch}/printed-test/return?order=${orderId}`;
   for (const kind of ["paid", "proof_ready", "approved", "in_review"]) {
-    const message = printedMessage(kind, orderId, env, requestUrl);
-    assert.equal(message.text.includes(`Your order: ${expected}`), true);
-    assert.equal(message.html.includes(`href="${expected}"`), true);
-    assert.equal(message.text.includes("_vercel_share"), false);
-    assert.equal(message.html.includes("_vercel_share"), false);
-    assert.equal(message.text.includes("www.sheetly.art"), false);
-    const href = printedOrderHref(env, orderId, requestUrl);
+    const message = printedMessage(kind, orderId, env, requestUrl, 1_700_000_000_000);
+    const href = message.text.match(/Your order: (\S+)/)?.[1];
+    assert.ok(href);
     const url = new URL(href);
     assert.equal(url.host, branch);
-    assert.deepEqual([...url.searchParams.keys()], ["order"]);
-    assert.equal(url.searchParams.get("order"), orderId);
+    assert.equal(url.pathname.startsWith("/my-sheet/"), true);
+    assert.equal(url.search, "");
+    assert.equal(href.includes("_vercel_share"), false);
+    assert.equal(href.includes("/printed-test"), false);
+    assert.equal(message.html.includes(href), true);
+    assert.equal(message.text.includes("www.sheetly.art"), false);
   }
   const fromRequest = printedOrderHref(
-    { VERCEL_ENV: "preview", VERCEL_URL: "sheetly-c9efr3faa-brain-stock.vercel.app" },
+    { VERCEL_ENV: "preview", VERCEL_URL: "sheetly-c9efr3faa-brain-stock.vercel.app", DOWNLOAD_SIGNING_SECRET: "test-secret" },
     orderId,
     `https://${branch}/printed-test/return?order=other&_vercel_share=share-token`,
+    1_700_000_000_000,
   );
-  assert.equal(fromRequest, expected);
+  assert.equal(new URL(fromRequest).host, branch);
+  assert.equal(fromRequest.includes("_vercel_share"), false);
   const deploymentOnly = printedOrderHref(
-    { VERCEL_ENV: "preview", VERCEL_URL: "sheetly-c9efr3faa-brain-stock.vercel.app" },
+    { VERCEL_ENV: "preview", VERCEL_URL: "sheetly-c9efr3faa-brain-stock.vercel.app", DOWNLOAD_SIGNING_SECRET: "test-secret" },
     orderId,
+    undefined,
+    1_700_000_000_000,
   );
-  assert.equal(
-    deploymentOnly,
-    `https://sheetly-c9efr3faa-brain-stock.vercel.app/printed-test/return?order=${orderId}`,
-  );
+  assert.equal(new URL(deploymentOnly).host, "sheetly-c9efr3faa-brain-stock.vercel.app");
   const production = printedMessage("paid", orderId, {
     SHEETLY_PRINTED_TEST: "1",
     VERCEL_ENV: "production",
     NEXT_PUBLIC_SITE_URL: "https://www.sheetly.art",
     VERCEL_BRANCH_URL: branch,
-  });
+    DOWNLOAD_SIGNING_SECRET: "test-secret",
+  }, undefined, 1_700_000_000_000);
+  const productionHref = production.text.match(/Your order: (\S+)/)?.[1];
+  assert.ok(productionHref);
+  assert.equal(new URL(productionHref).origin, "https://www.sheetly.art");
+  assert.equal(new URL(productionHref).pathname.startsWith("/my-sheet/"), true);
   assert.equal(production.text.includes("/printed-test"), false);
   assert.equal(production.html.includes("/printed-test"), false);
   assert.equal(production.text.includes("_vercel_share"), false);
@@ -199,8 +207,9 @@ test("launch order mail stays locked to the test inbox and names the order", asy
     VERCEL_ENV: "preview",
     VERCEL_BRANCH_URL: "preview.example",
     NEXT_PUBLIC_SITE_URL: "https://www.sheetly.art",
+    DOWNLOAD_SIGNING_SECRET: "test-secret",
   };
-  const orderId = "example-order";
+  const orderId = "6999e155-1362-4875-aeac-a432c40ee709";
   for (const kind of ["paid", "proof_ready", "approved", "in_review"]) {
     const message = printedMessage(kind, orderId, env);
     assert.equal(message.to, "delivered@resend.dev");
@@ -211,7 +220,9 @@ test("launch order mail stays locked to the test inbox and names the order", asy
     assert.match(message.text, /We do not take physical returns/);
     assert.match(message.text, /21 days of delivery/);
     assert.match(message.text, /print provider accepts the claim/);
-    assert.match(message.html, /https:\/\/preview\.example\/printed-test\/return\?order=example-order/);
+    assert.match(message.html, /https:\/\/preview\.example\/my-sheet\//);
+    assert.equal(message.html.includes("/printed-test"), false);
+    assert.equal(message.text.includes("_vercel_share"), false);
     assert.equal(message.text.endsWith("Sheetly"), true);
     assert.equal(message.html.includes("BrainStock"), false);
     assert.equal(message.text.includes("BrainStock"), false);
@@ -221,7 +232,9 @@ test("launch order mail stays locked to the test inbox and names the order", asy
   assert.match(old.text, /The sandbox payment for the printed sheet test was received/);
   assert.equal(old.text.includes("contact@sheetly.art"), false);
   const production = printedMessage("paid", orderId, { SHEETLY_PRINTED_TEST: "1", VERCEL_ENV: "production" });
-  assert.match(production.text, /The sandbox payment for the printed sheet test was received/);
+  assert.match(production.text, /We received your payment/);
+  assert.equal(production.text.includes("/printed-test"), false);
+  assert.equal(production.text.includes("/my-sheet/"), false);
 });
 
 test("the resend route stays closed in production and only writes the test inbox", async () => {

@@ -1,5 +1,7 @@
 import { connection } from "next/server";
 import { printedMessage, sendPrintedMessage } from "@/lib/printed-test/email";
+import { persistPrintedSheet } from "@/lib/sheet-order/actions";
+import { blobOrderStore } from "@/lib/sheet-order/blob-store";
 import { printedTestEnabled } from "@/lib/printed-test/gate";
 import { markPaid } from "@/lib/printed-test/order";
 import { capturePrintedPayPalOrder } from "@/lib/printed-test/paypal";
@@ -48,6 +50,10 @@ export async function POST(request: Request) {
     return json({ error: "That payment could not be confirmed." }, 503);
   }
   if (!paid.replay) {
+    const store = blobOrderStore(env);
+    if (store) {
+      await persistPrintedSheet(store, paid.order);
+    }
     await sendPrintedMessage(printedMessage("paid", paid.order.id, env, request.url), env, fetch, paid.order.id);
   }
   return json({ ok: true, status: paid.order.status, replay: paid.replay }, 200);

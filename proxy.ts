@@ -4,7 +4,7 @@ import { isBlockedOrderPath, isPrelaunch, ORDER_CLOSED_MESSAGE, ROBOTS_TAG } fro
 import { supabaseAnonKey, supabaseUrl } from "@/lib/supabase/env";
 
 export async function proxy(request: NextRequest) {
-  if (isPrelaunch() && isBlockedOrderPath(request.nextUrl.pathname)) {
+  if (isBlockedOrderPath(request.nextUrl.pathname)) {
     return new NextResponse(ORDER_CLOSED_MESSAGE, {
       status: 404,
       headers: {

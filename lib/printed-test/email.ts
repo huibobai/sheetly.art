@@ -2,6 +2,7 @@ import type { Env } from "@/lib/download-secret";
 import { siteOrigin } from "@/lib/launch";
 import { printedTestEnabled } from "@/lib/printed-test/gate";
 import { PRINTED_PRICE_USD } from "@/lib/printed-test/spec";
+import { mintSheetToken } from "@/lib/sheet-order/token";
 
 /** Resend's delivered test inbox. Order mail never goes to a customer address. */
 export const PRINTED_TEST_INBOX = "delivered@resend.dev";
@@ -50,19 +51,14 @@ export function allowPrintedRecipient(to: string): to is typeof PRINTED_TEST_INB
 }
 
 /** Same returns sentences as the flag-on Terms page. Not a new policy. */
-const RETURNS_LINE =
+export const RETURNS_LINE =
   "We do not take physical returns. There is no return address. If a sheet arrives damaged or misprinted, or the parcel is lost, report it within 21 days of delivery and include photos. Use the contact form or the contact email. The remedy is a free reprint or a refund. A refund is not sent until the print provider accepts the claim.";
 
-/** Preview return page. Production mail must not use this path. */
-const PREVIEW_ORDER_PATH = "/printed-test/return";
-
 /**
- * Live order page, appended to the canonical site URL.
- * TODO: set this when that page exists, for example "/order".
- * Empty on purpose. Production mail omits the link until then, and a value
- * that points at /printed-test is ignored.
+ * Buyer order page. The signed token is one more path segment.
+ * Never point this at /printed-test or at a bare order id.
  */
-export const LIVE_ORDER_PATH = "";
+export const LIVE_ORDER_PATH = "/my-sheet";
 
 function httpsOrigin(value: string | undefined): string | null {
   const raw = value?.trim();
@@ -102,40 +98,35 @@ export function previewMailOrigin(env: Env, requestUrl?: string): string | null 
   return deployment ?? requested;
 }
 
-function liveOrderPath(): string | null {
+function orderPagePath(): string | null {
   const path = LIVE_ORDER_PATH.trim();
-  if (!path.startsWith("/") || path.includes("?") || path.includes("#") || path.includes("printed-test")) {
+  if (path !== "/my-sheet") {
     return null;
   }
   return path;
 }
 
-function withOrder(origin: string, path: string, orderId: string): string {
-  const url = new URL(path, origin);
+/** Order link for a buyer mail. The path is /my-sheet/<token> and the query is empty. */
+export function printedOrderHref(env: Env, orderId: string, requestUrl?: string, nowMs = Date.now()): string | null {
+  const page = orderPagePath();
+  const token = mintSheetToken(env, orderId, 1, nowMs);
+  if (!page || !token) {
+    return null;
+  }
+  const requested = httpsOrigin(requestUrl);
+  const origin =
+    env.VERCEL_ENV === "preview"
+      ? previewMailOrigin(env, requestUrl)
+      : env.VERCEL_ENV === "production"
+        ? siteOrigin(env)
+        : requested ?? siteOrigin(env);
+  if (!origin) {
+    return null;
+  }
+  const url = new URL(`${page}/${token}`, origin);
   url.search = "";
   url.hash = "";
-  url.searchParams.set("order", orderId);
   return url.toString();
-}
-
-/** Order link for a buyer mail. Only the `order` query is set. Null means omit the line. */
-export function printedOrderHref(env: Env, orderId: string, requestUrl?: string): string | null {
-  if (env.VERCEL_ENV === "production") {
-    const path = liveOrderPath();
-    if (!path) {
-      return null;
-    }
-    return withOrder(siteOrigin(env), path, orderId);
-  }
-  if (env.VERCEL_ENV === "preview") {
-    const origin = previewMailOrigin(env, requestUrl);
-    if (!origin) {
-      return null;
-    }
-    return withOrder(origin, PREVIEW_ORDER_PATH, orderId);
-  }
-  const origin = httpsOrigin(requestUrl) ?? siteOrigin(env);
-  return withOrder(origin, PREVIEW_ORDER_PATH, orderId);
 }
 
 function launchText(kind: PrintedMailKind, orderId: string, href: string | null) {
@@ -170,10 +161,10 @@ function launchHtml(kind: PrintedMailKind, orderId: string, href: string | null)
   return `<!DOCTYPE html><html lang="en"><body>${blocks.join("")}<p>${PRINTED_EMAIL_FOOTER}</p></body></html>`;
 }
 
-export function printedMessage(kind: PrintedMailKind, orderId: string, env: Env = process.env, requestUrl?: string): PrintedMessage {
+export function printedMessage(kind: PrintedMailKind, orderId: string, env: Env = process.env, requestUrl?: string, nowMs = Date.now()): PrintedMessage {
   const copy = COPY[kind];
-  const launch = printedTestEnabled(env);
-  const href = printedOrderHref(env, orderId, requestUrl);
+  const launch = printedTestEnabled(env) || env.VERCEL_ENV === "production";
+  const href = printedOrderHref(env, orderId, requestUrl, nowMs);
   const text = launch ? launchText(kind, orderId, href) : `${copy.text}\n\n${PRINTED_EMAIL_FOOTER}`;
   const html = launch
     ? launchHtml(kind, orderId, href)
