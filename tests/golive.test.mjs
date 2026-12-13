@@ -237,8 +237,10 @@ test("shipping and refund copy stays inside the legal rules", () => {
   assert.equal(home.includes("/styles/${"), false);
   assert.equal(home.includes("index % 2"), false);
   assert.match(home, /pet-cartoon\.webp/);
-  assert.match(home, /pet-watercolor\.webp/);
+  assert.equal(home.includes("pet-watercolor.webp"), false);
   assert.match(home, /pet-pixel-art\.webp/);
+  assert.match(home, /Nine looks, including keeping the photo\./);
+  assert.match(home, /Kawaii, Watercolor, Anime, Sketch, Clay, and Outline/);
   const how = home.indexOf("How it works");
   const editor = home.indexOf('className="home-editor"');
   const points = home.indexOf('className="home-points"');

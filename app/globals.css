@@ -1633,6 +1633,10 @@ button.btn.btn-wrap {
   width: 100%;
 }
 
+.home-step-pic.pair {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 .home-step-pic img {
   width: 100%;
   aspect-ratio: 1;
@@ -1721,7 +1725,7 @@ button.btn.btn-wrap {
   }
 
   .home-looks {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 

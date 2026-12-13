@@ -4,7 +4,7 @@ import { UploadLink } from "@/components/UploadLink";
 import { packNoteFromQuery } from "@/lib/pack-copy";
 import { printedFlowEnabled } from "@/lib/printed-test/gate";
 import { siteCopy } from "@/lib/site-copy";
-import { STICKER_STYLES, STYLE_LABELS } from "@/lib/sticker-styles";
+import { STICKER_STYLES } from "@/lib/sticker-styles";
 
 /**
  * Person photo: Pexels photo 3785843 by Andrea Piacquadio.
@@ -18,9 +18,13 @@ const FINISHED_SHEET = "/home/sheet.webp";
 const PET_SHEET = "/home/sheet-pet.webp";
 const LOOK_ART: Partial<Record<(typeof STICKER_STYLES)[number], string>> = {
   cartoon: "/home/pet-cartoon.webp",
-  watercolor: "/home/pet-watercolor.webp",
   "pixel-art": "/home/pet-pixel-art.webp",
 };
+const SHOWN_LOOKS = [
+  { name: "Original", src: PET },
+  { name: "Cartoon", src: LOOK_ART.cartoon! },
+  { name: "Pixel Art", src: LOOK_ART["pixel-art"]! },
+] as const;
 
 type HomeSearch = Promise<{ [key: string]: string | string[] | undefined }>;
 
@@ -69,7 +73,7 @@ export function PrintedHome({ searchParams }: { searchParams: HomeSearch }) {
           <ol className="steps home-steps">
             <li>
               <span className="num">1</span>
-              <div className="home-step-pic">
+              <div className="home-step-pic pair">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={PERSON} alt="" />
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -80,11 +84,9 @@ export function PrintedHome({ searchParams }: { searchParams: HomeSearch }) {
             </li>
             <li>
               <span className="num">2</span>
-              <div className="home-step-pic">
+              <div className="home-step-pic pair">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={LOOK_ART.cartoon} alt="" />
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={LOOK_ART.watercolor} alt="" />
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={LOOK_ART["pixel-art"]} alt="" />
               </div>
@@ -116,7 +118,7 @@ export function PrintedHome({ searchParams }: { searchParams: HomeSearch }) {
         <div className="container stack-lg">
           <ul className="home-points">
             <li>Several photos on one sheet</li>
-            <li>Nine looks, including keeping the photo</li>
+            <li>Nine looks, including keeping the photo. Also Kawaii, Watercolor, Anime, Sketch, Clay, and Outline.</li>
             <li>A5 kiss-cut</li>
             <li>Free preview</li>
             <li>AI proof after payment</li>
@@ -125,18 +127,11 @@ export function PrintedHome({ searchParams }: { searchParams: HomeSearch }) {
             <li>$19.99, with free shipping in the US</li>
           </ul>
           <ul className="home-looks">
-            <li>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={PET} alt="" />
-              <span>Original</span>
-            </li>
-            {STICKER_STYLES.map((id) => (
-              <li key={id}>
-                {LOOK_ART[id] ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={LOOK_ART[id]} alt="" />
-                ) : null}
-                <span>{STYLE_LABELS[id]}</span>
+            {SHOWN_LOOKS.map((look) => (
+              <li key={look.name}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={look.src} alt="" />
+                <span>{look.name}</span>
               </li>
             ))}
           </ul>

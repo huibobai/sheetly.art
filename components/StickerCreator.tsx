@@ -97,12 +97,13 @@ function savedDisplayUrl(photo: SheetPhoto) {
 }
 
 function lookChoices(photoUrl: string | null, samples?: Partial<Record<string, string>>) {
+  const styles = STICKER_STYLES.map((id) => ({
+    id,
+    name: STYLE_LABELS[id],
+    image: samples ? (samples[id] ?? null) : `/styles/${id}.webp`,
+  })).filter((option) => option.image);
   return [
-    ...STICKER_STYLES.map((id) => ({
-      id,
-      name: STYLE_LABELS[id],
-      image: samples ? (samples[id] ?? null) : `/styles/${id}.webp`,
-    })),
+    ...styles,
     { id: "photo", name: "Original", image: photoUrl ?? samples?.photo ?? "/styles/original.svg" },
   ];
 }
