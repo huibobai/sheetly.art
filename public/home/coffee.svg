@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" role="img" aria-label="A cup of coffee">
+  <rect width="400" height="400" fill="#f4eadc"/>
+  <path d="M118 150h164v92c0 36-28 64-64 64h-36c-36 0-64-28-64-64z" fill="none" stroke="#241c18" stroke-width="12"/>
+  <path d="M282 168h28c22 0 40 18 40 40s-18 40-40 40h-28" fill="none" stroke="#241c18" stroke-width="12" stroke-linecap="round"/>
+  <path d="M168 118c0-18 10-18 10-36M200 118c0-18 10-18 10-36M232 118c0-18 10-18 10-36" fill="none" stroke="#241c18" stroke-width="8" stroke-linecap="round"/>
+</svg>

@@ -72,6 +72,22 @@ function escapeHtml(value: string): string {
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+/**
+ * Preview review notes stay on the test inbox.
+ * When the launch switch is on, a note is sent only if SHEETLY_OPERATOR_EMAIL is already a real address.
+ * That name is not set. This does not invent one, and it does not use the test inbox for a launch note.
+ */
+export function operatorReviewRecipient(env: Env): string | null {
+  if (!printedLaunchEnabled(env)) {
+    return PRINTED_TEST_INBOX;
+  }
+  const value = env.SHEETLY_OPERATOR_EMAIL?.trim().toLowerCase() ?? "";
+  if (!EMAIL.test(value) || value === PRINTED_TEST_INBOX) {
+    return null;
+  }
+  return value;
+}
+
 /** Preview mail stays on the test inbox. A real recipient is used only when the launch switch is on. */
 export function orderMailRecipient(env: Env, email?: string | null): string {
   if (printedLaunchEnabled(env)) {
@@ -174,7 +190,9 @@ function launchText(kind: PrintedMailKind, orderId: string, href: string | null)
         ? "Your proof is ready. You can approve it, or use the one free redo and then approve."
         : kind === "approved"
           ? "You approved the proof."
-          : "A person will review the sheet. It is not sent to print on its own.";
+          : kind === "shipped"
+            ? "The printed sheet has shipped."
+            : "A person will review the sheet. It is not sent to print on its own.";
   const lines = [open, "", sheetOrderIdLine(orderId), sheetOfferLine(SHEET_OFFER), ""];
   if (href) {
     lines.push(`Your order: ${href}`, "");
@@ -386,6 +404,10 @@ async function sendOperatorReviewNote(input: {
   requestUrl?: string;
   fetchImpl: typeof fetch;
 }) {
+  const to = operatorReviewRecipient(input.env);
+  if (!to) {
+    return;
+  }
   const token = mintReviewToken(input.env, input.orderId);
   const origin = input.env.VERCEL_ENV === "preview" ? previewMailOrigin(input.env, input.requestUrl) : siteOrigin(input.env);
   if (!token || !origin) {
@@ -407,7 +429,7 @@ async function sendOperatorReviewNote(input: {
   ].join("\n");
   await sendPrintedMessage(
     {
-      to: PRINTED_TEST_INBOX,
+      to,
       kind: "in_review",
       subject: "Sheetly: review this sheet",
       text,

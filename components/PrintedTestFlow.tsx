@@ -71,7 +71,7 @@ export function PrintedTestFlow({ customer = false }: { customer?: boolean }) {
       });
       const body = (await response.json()) as { orderId?: string; approveUrl?: string; error?: string };
       if (!response.ok || !body.orderId || !body.approveUrl) {
-        setNote(body.error ?? "Sandbox checkout isn't available in this preview yet.");
+        setNote(body.error ?? (customer ? "Checkout isn't available in this preview yet." : "Sandbox checkout isn't available in this preview yet."));
         return;
       }
       const dataUrl = customer ? image : await fileToDataUrl(file);
@@ -82,7 +82,7 @@ export function PrintedTestFlow({ customer = false }: { customer?: boolean }) {
       sessionStorage.setItem(`sheetly-printed-look:${body.orderId}`, look);
       window.location.assign(body.approveUrl);
     } catch {
-      setNote("Sandbox checkout isn't available in this preview yet.");
+      setNote(customer ? "Checkout isn't available in this preview yet." : "Sandbox checkout isn't available in this preview yet.");
     } finally {
       setBusy(false);
     }

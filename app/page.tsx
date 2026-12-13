@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { connection } from "next/server";
 import { OpeningSoon } from "@/components/OpeningSoon";
+import { PrintedHome } from "@/components/PrintedHome";
 import { StickerCreator } from "@/components/StickerCreator";
 import { UploadLink } from "@/components/UploadLink";
 import { packNoteFromQuery } from "@/lib/pack-copy";
@@ -9,8 +10,14 @@ import { isPrelaunch } from "@/lib/launch";
 import { printedFlowEnabled } from "@/lib/printed-test/gate";
 import { siteCopy } from "@/lib/site-copy";
 
-export default function Home({ searchParams }: PageProps<"/">) {
+export const instant = false;
+
+export default async function Home({ searchParams }: PageProps<"/">) {
+  await connection();
   const copy = siteCopy();
+  if (copy.printed) {
+    return <PrintedHome searchParams={searchParams} />;
+  }
   return (
     <>
       <section className="hero">

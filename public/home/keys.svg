@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" role="img" aria-label="A set of keys">
+  <rect width="400" height="400" fill="#f4eadc"/>
+  <circle cx="148" cy="156" r="46" fill="none" stroke="#241c18" stroke-width="12"/>
+  <circle cx="148" cy="156" r="16" fill="none" stroke="#241c18" stroke-width="10"/>
+  <path d="M186 184l96 96M248 246l28-28M270 268l28-28" fill="none" stroke="#241c18" stroke-width="12" stroke-linecap="round"/>
+</svg>

@@ -2,7 +2,7 @@ import { connection } from "next/server";
 import { sendSheetActionMails } from "@/lib/printed-test/email";
 import { printedFlowEnabled } from "@/lib/printed-test/gate";
 import { blobOrderStore } from "@/lib/sheet-order/blob-store";
-import { readReviewToken, recordReviewDraft, reviewShip } from "@/lib/sheet-order/review";
+import { openReviewDraft, readReviewToken, reviewShip } from "@/lib/sheet-order/review";
 
 export const maxDuration = 30;
 
@@ -18,6 +18,7 @@ export async function POST(request: Request) {
   }
   let token = "";
   let action = "";
+  let fileUrl = "";
   const type = request.headers.get("content-type") ?? "";
   const form = !type.includes("application/json");
   try {
@@ -25,12 +26,15 @@ export async function POST(request: Request) {
       const body = await request.formData();
       const tokenValue = body.get("token");
       const actionValue = body.get("action");
+      const fileValue = body.get("fileUrl");
       token = typeof tokenValue === "string" ? tokenValue : "";
       action = typeof actionValue === "string" ? actionValue : "";
+      fileUrl = typeof fileValue === "string" ? fileValue : "";
     } else {
-      const body = (await request.json()) as { token?: unknown; action?: unknown };
+      const body = (await request.json()) as { token?: unknown; action?: unknown; fileUrl?: unknown };
       token = typeof body.token === "string" ? body.token : "";
       action = typeof body.action === "string" ? body.action : "";
+      fileUrl = typeof body.fileUrl === "string" ? body.fileUrl : "";
     }
   } catch {
     return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
@@ -45,7 +49,18 @@ export async function POST(request: Request) {
     return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
   }
   if (action === "draft") {
-    const draft = await recordReviewDraft(store, opened.orderId);
+    if (!fileUrl.startsWith("https://")) {
+      const origin = new URL(request.url).origin;
+      fileUrl = origin.startsWith("https://")
+        ? `${origin}/api/printed-test/proof-image?order=${encodeURIComponent(opened.orderId)}`
+        : "";
+    }
+    const draft = await openReviewDraft({
+      store,
+      orderId: opened.orderId,
+      fileUrl,
+      token: process.env.PRINTFUL_API_TOKEN,
+    });
     if (!draft.ok) {
       return json({ error: "That draft was not opened." }, draft.status);
     }

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" role="img" aria-label="An adult">
+  <rect width="400" height="400" fill="#f4eadc"/>
+  <path d="M78 348c28-78 62-112 122-112s94 34 122 112" fill="none" stroke="#241c18" stroke-width="12" stroke-linecap="round"/>
+  <circle cx="200" cy="158" r="72" fill="none" stroke="#241c18" stroke-width="12"/>
+  <path d="M132 156c6-78 28-112 68-112 44 0 66 36 72 112" fill="none" stroke="#241c18" stroke-width="12" stroke-linecap="round"/>
+  <path d="M168 158h18M214 158h18" stroke="#241c18" stroke-width="8" stroke-linecap="round"/>
+  <path d="M176 196c14 10 34 10 48 0" fill="none" stroke="#241c18" stroke-width="8" stroke-linecap="round"/>
+</svg>

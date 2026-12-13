@@ -2,17 +2,16 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { isBlockedOrderPath } from "../lib/launch.ts";
-import { orderMailRecipient, sheetActionMailKinds } from "../lib/printed-test/email.ts";
+import { operatorReviewRecipient, orderMailRecipient, printedMessage } from "../lib/printed-test/email.ts";
 import { printedFlowEnabled, printedLaunchEnabled, printedTestEnabled } from "../lib/printed-test/gate.ts";
 import { printedPaypalCredentials } from "../lib/printed-test/paypal.ts";
 import { PAYPAL_LIVE_API } from "../lib/paypal.ts";
 import { createUnconfirmedDraft, printfulDraftPayload } from "../lib/printed-test/printful.ts";
 import { parseSheetOrder } from "../lib/sheet-order/record.ts";
 import { memoryOrderStore } from "../lib/sheet-order/memory-store.ts";
-import { mintReviewToken, readReviewToken, recordReviewDraft, reviewShip } from "../lib/sheet-order/review.ts";
+import { mintReviewToken, openReviewDraft, readReviewToken, reviewShip } from "../lib/sheet-order/review.ts";
 import { mintSheetToken } from "../lib/sheet-order/token.ts";
 import { parseOrderSheetBody } from "../lib/sheet-order/checkout.ts";
-import { printedMessage } from "../lib/printed-test/email.ts";
 import { siteCopy } from "../lib/site-copy.ts";
 
 const secret = { DOWNLOAD_SIGNING_SECRET: "test-secret" };
@@ -105,18 +104,37 @@ test("a buyer token cannot review, and shipped waits for a recorded draft", asyn
   );
   const tooSoon = await reviewShip(store, orderId, now);
   assert.equal(tooSoon.ok, false);
-  const draft = await recordReviewDraft(store, orderId, now);
+  const urls = [];
+  const draft = await openReviewDraft({
+    store,
+    orderId,
+    fileUrl: "https://example.invalid/sheet.png",
+    token: "printful-test",
+    nowMs: now,
+    fetchImpl: async (url, init) => {
+      urls.push(String(url));
+      const body = JSON.parse(init.body);
+      assert.equal(body.confirm, false);
+      return new Response(JSON.stringify({ code: 200, result: { id: 1, status: "draft" } }), { status: 200 });
+    },
+  });
   assert.equal(draft.ok, true);
+  assert.equal(draft.confirm, false);
   assert.ok(draft.order.draftOpenedAt);
   assert.ok(draft.order.reviewedAt);
+  assert.equal(urls.some((url) => url.includes("/confirm")), false);
+  assert.equal(urls.some((url) => url === "https://api.printful.com/orders"), true);
   const shipped = await reviewShip(store, orderId, now);
   assert.equal(shipped.ok, true);
   assert.equal(shipped.order.status, "shipped");
   assert.ok(shipped.order.shippedAt);
   const route = readFileSync(new URL("../app/api/sheet-review/route.ts", import.meta.url), "utf8");
   assert.equal(route.includes("printful.com"), false);
-  assert.equal(route.includes("PRINTFUL_API_TOKEN"), false);
-  assert.equal(route.includes("createUnconfirmedDraft"), false);
+  assert.equal(route.includes("/confirm"), false);
+  assert.match(route, /openReviewDraft/);
+  assert.match(route, /PRINTFUL_API_TOKEN/);
+  const reviewSource = readFileSync(new URL("../lib/sheet-order/review.ts", import.meta.url), "utf8");
+  assert.match(reviewSource, /createUnconfirmedDraft/);
   const payload = printfulDraftPayload({
     orderId: "ptreview",
     address: { fullName: "Sheetly Test", line1: "1 Test Street", line2: "", city: "Austin", state: "TX", postalCode: "73301", country: "US" },
@@ -157,6 +175,8 @@ test("shipping and refund copy stays inside the legal rules", () => {
   assert.match(checkout, /href=\{customer \? "\/privacy" : "\/printed-test\/privacy"\}/);
   assert.match(checkout, /After your payment is confirmed/);
   assert.match(checkout, /order-sheet-links/);
+  assert.match(checkout, /Checkout isn't available in this preview yet/);
+  assert.match(checkout, /Sandbox checkout isn't available in this preview yet/);
   const back = readFileSync(new URL("../components/PrintedReturn.tsx", import.meta.url), "utf8");
   assert.match(back, /customer \? "\/order-sheet" : "\/printed-test"/);
   assert.match(back, /customer \? "Confirm payment" : "Confirm sandbox payment"/);
@@ -172,4 +192,31 @@ test("shipping and refund copy stays inside the legal rules", () => {
   assert.equal(/test|sandbox/i.test(launchMail.subject), false);
   assert.equal(/test|sandbox/i.test(launchMail.text), false);
   assert.equal(launchMail.to, "person@example.com");
+  const launchShipped = printedMessage("shipped", orderId, {
+    VERCEL_ENV: "production",
+    SHEETLY_PRINTED_LAUNCH: "1",
+    DOWNLOAD_SIGNING_SECRET: "test-secret",
+    NEXT_PUBLIC_SITE_URL: "https://www.sheetly.art",
+  }, undefined, now, "person@example.com");
+  assert.match(launchShipped.text, /The printed sheet has shipped/);
+  assert.equal(launchShipped.text.includes("A person will review the sheet"), false);
+  assert.equal(operatorReviewRecipient({ SHEETLY_PRINTED_TEST: "1", VERCEL_ENV: "preview" }), "delivered@resend.dev");
+  assert.equal(operatorReviewRecipient({ VERCEL_ENV: "production", SHEETLY_PRINTED_LAUNCH: "1" }), null);
+  assert.equal(operatorReviewRecipient({ VERCEL_ENV: "production", SHEETLY_PRINTED_LAUNCH: "1", SHEETLY_OPERATOR_EMAIL: "delivered@resend.dev" }), null);
+  for (const file of ["capture/route.ts", "proof/route.ts", "proof-image/route.ts"]) {
+    const source = readFileSync(new URL(`../app/api/printed-test/${file}`, import.meta.url), "utf8");
+    assert.match(source, /printedFlowEnabled/);
+    assert.equal(source.includes("printedTestEnabled"), false);
+  }
+  const orderRoute = readFileSync(new URL("../app/api/printed-test/order/route.ts", import.meta.url), "utf8");
+  assert.match(orderRoute, /printedFlowEnabled/);
+  assert.match(orderRoute, /printedTestEnabled/);
+  const seed = readFileSync(new URL("../app/api/printed-test/seed-order/route.ts", import.meta.url), "utf8");
+  assert.match(seed, /printedTestEnabled/);
+  assert.equal(seed.includes("printedFlowEnabled"), false);
+  const home = readFileSync(new URL("../components/PrintedHome.tsx", import.meta.url), "utf8");
+  assert.match(home, /Free shipping in the US/);
+  assert.match(home, /\$19\.99/);
+  assert.equal(/print at home|sandbox|Stickaboo/i.test(home), false);
+  assert.equal(home.includes("\u2014"), false);
 });

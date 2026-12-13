@@ -6,6 +6,14 @@ import { useEffect, useState } from "react";
 
 type Stage = "idle" | "paid" | "proof" | "review" | "error";
 
+function shownError(customer: boolean, error: string | undefined, fallback: string) {
+  const text = error ?? fallback;
+  if (!customer) {
+    return text;
+  }
+  return text.replaceAll("sandbox payment", "payment").replaceAll("test proof", "proof");
+}
+
 export function PrintedReturn({ customer = false }: { customer?: boolean }) {
   const params = useSearchParams();
   const orderId = params.get("order") ?? "";
@@ -103,7 +111,7 @@ export function PrintedReturn({ customer = false }: { customer?: boolean }) {
       });
       const body = (await response.json()) as { error?: string; proofHref?: string | null; redoUsed?: boolean };
       if (!response.ok) {
-        setNote(body.error ?? "The proof could not be made.");
+        setNote(shownError(customer, body.error, "The proof could not be made."));
         return;
       }
       setStage("proof");

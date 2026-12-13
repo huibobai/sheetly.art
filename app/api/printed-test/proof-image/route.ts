@@ -1,5 +1,5 @@
 import { connection } from "next/server";
-import { printedTestEnabled } from "@/lib/printed-test/gate";
+import { printedFlowEnabled } from "@/lib/printed-test/gate";
 import { putProofJpeg, readFalImage, readProofJpeg } from "@/lib/printed-test/proof-file";
 import { loadPrintedOrders } from "@/lib/printed-test/session";
 
@@ -8,7 +8,7 @@ export const maxDuration = 30;
 /** Same-origin proof picture. If the order still has a fal CDN address, copy those bytes once. */
 export async function GET(request: Request) {
   await connection();
-  if (!printedTestEnabled()) {
+  if (!printedFlowEnabled()) {
     return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
   }
   const orderId = new URL(request.url).searchParams.get("order") ?? "";

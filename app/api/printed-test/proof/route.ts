@@ -1,6 +1,6 @@
 import { connection } from "next/server";
 import { sendSheetActionMails } from "@/lib/printed-test/email";
-import { printedTestEnabled } from "@/lib/printed-test/gate";
+import { printedFlowEnabled } from "@/lib/printed-test/gate";
 import { decodeImage } from "@/lib/printed-test/image";
 import { approveForReview, markProofReady, proofStep } from "@/lib/printed-test/order";
 import { readAiCalls, runStyledProof, writeAiCalls } from "@/lib/printed-test/proof";
@@ -18,7 +18,7 @@ function json(body: Record<string, unknown>, status: number) {
 /** The model runs only after proofStep sees a verified capture. Approval does not submit a print. */
 export async function POST(request: Request) {
   await connection();
-  if (!printedTestEnabled()) {
+  if (!printedFlowEnabled()) {
     return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
   }
   let action = "";

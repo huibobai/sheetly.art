@@ -1,6 +1,6 @@
 import { connection } from "next/server";
 import { parseUsAddress } from "@/lib/printed-test/address";
-import { printedTestEnabled } from "@/lib/printed-test/gate";
+import { printedFlowEnabled, printedTestEnabled } from "@/lib/printed-test/gate";
 import { createPrintedOrder, isPrintedLook, type PrintedOrder } from "@/lib/printed-test/order";
 import { proofImageHref } from "@/lib/printed-test/proof-file";
 import { createPrintedPayPalOrder, printedPaypalCredentials } from "@/lib/printed-test/paypal";
@@ -25,7 +25,7 @@ function orderView(order: PrintedOrder) {
 
 export async function GET(request: Request) {
   await connection();
-  if (!printedTestEnabled()) {
+  if (!printedFlowEnabled()) {
     return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
   }
   const orderId = new URL(request.url).searchParams.get("order") ?? "";

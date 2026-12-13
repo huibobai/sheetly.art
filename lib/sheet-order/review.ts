@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Env } from "@/lib/download-secret";
+import { createUnconfirmedDraft, printfulDraftPayload } from "@/lib/printed-test/printful";
 import { nextShipped, type SheetOrder } from "@/lib/sheet-order/record";
 import type { OrderStore } from "@/lib/sheet-order/store";
 
@@ -57,7 +58,35 @@ export function readReviewToken(token: string, env: Env, nowMs = Date.now()): { 
   }
 }
 
-/** Records that a person opened a draft. This does not call Printful. confirm stays false. */
+/** Draft only. confirm stays false, and this never calls a confirm endpoint. */
+export async function reviewDraft(input: {
+  order: SheetOrder;
+  fileUrl: string;
+  token?: string;
+  fetchImpl?: typeof fetch;
+}): Promise<{ ok: boolean; confirm: false }> {
+  if (input.order.status !== "in_review" || !input.order.ship || !input.fileUrl.startsWith("https://")) {
+    return { ok: false, confirm: false };
+  }
+  const payload = printfulDraftPayload({
+    orderId: input.order.id.replaceAll("-", "").slice(0, 16),
+    address: input.order.ship,
+    fileUrl: input.fileUrl,
+  });
+  if (payload.confirm !== false) {
+    return { ok: false, confirm: false };
+  }
+  const draft = await createUnconfirmedDraft({ token: input.token, payload, fetchImpl: input.fetchImpl });
+  if (input.token && !draft.id && draft.httpStatus === 0) {
+    return { ok: false, confirm: false };
+  }
+  if (input.token && draft.status !== "draft") {
+    return { ok: false, confirm: false };
+  }
+  return { ok: true, confirm: false };
+}
+
+/** Records that a person opened a draft. confirm stays false. */
 export async function recordReviewDraft(store: OrderStore, orderId: string, nowMs = Date.now()) {
   const nowIso = new Date(nowMs).toISOString();
   const current = await store.get(orderId);
@@ -78,6 +107,39 @@ export async function recordReviewDraft(store: OrderStore, orderId: string, nowM
     return { ok: false as const, status: saved.conflict ? 409 : 503, changed: false };
   }
   return { ok: true as const, status: 200, changed: true, order: next };
+}
+
+/** Creates the unconfirmed draft, then records the time. Shipped stays closed until that record exists. */
+export async function openReviewDraft(input: {
+  store: OrderStore;
+  orderId: string;
+  fileUrl: string;
+  token?: string;
+  fetchImpl?: typeof fetch;
+  nowMs?: number;
+}) {
+  const nowMs = input.nowMs ?? Date.now();
+  const current = await input.store.get(input.orderId);
+  if (!current || current.order.status !== "in_review") {
+    return { ok: false as const, status: 400, changed: false, confirm: false as const };
+  }
+  if (current.order.draftOpenedAt) {
+    return { ok: true as const, status: 200, changed: false, confirm: false as const, order: current.order };
+  }
+  const draft = await reviewDraft({
+    order: current.order,
+    fileUrl: input.fileUrl,
+    token: input.token,
+    fetchImpl: input.fetchImpl,
+  });
+  if (!draft.ok || draft.confirm !== false) {
+    return { ok: false as const, status: 400, changed: false, confirm: false as const };
+  }
+  const recorded = await recordReviewDraft(input.store, input.orderId, nowMs);
+  if (!recorded.ok) {
+    return { ok: false as const, status: recorded.status, changed: false, confirm: false as const };
+  }
+  return { ok: true as const, status: 200, changed: recorded.changed, confirm: false as const, order: recorded.order };
 }
 
 export async function reviewShip(store: OrderStore, orderId: string, nowMs = Date.now()) {

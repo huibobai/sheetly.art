@@ -2,7 +2,7 @@ import { connection } from "next/server";
 import { sendSheetActionMails } from "@/lib/printed-test/email";
 import { persistPrintedSheet } from "@/lib/sheet-order/actions";
 import { blobOrderStore } from "@/lib/sheet-order/blob-store";
-import { printedTestEnabled } from "@/lib/printed-test/gate";
+import { printedFlowEnabled } from "@/lib/printed-test/gate";
 import { decodeImage } from "@/lib/printed-test/image";
 import { markPaid } from "@/lib/printed-test/order";
 import { orderSourcePath } from "@/lib/sheet-order/store";
@@ -19,7 +19,7 @@ function json(body: Record<string, unknown>, status: number) {
 /** Confirms the sandbox capture. Does not call the model and does not submit a print order. */
 export async function POST(request: Request) {
   await connection();
-  if (!printedTestEnabled()) {
+  if (!printedFlowEnabled()) {
     return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
   }
   let orderId = "";
