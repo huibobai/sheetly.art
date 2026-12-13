@@ -163,7 +163,7 @@ test("a bad sheet token is an HTTP 404 before the page streams", async () => {
   const flagged = sheetLinkDenial(`/my-sheet/${token}`, { ...env, VERCEL_ENV: "production" }, now);
   assert.equal(flagged.status, 404);
   const page = readFileSync(new URL("../app/my-sheet/[token]/page.tsx", import.meta.url), "utf8");
-  const gate = page.indexOf("if (!printedTestEnabled() || !readSheetToken(token, process.env))");
+  const gate = page.indexOf("if (!printedFlowEnabled() || !readSheetToken(token, process.env))");
   const suspense = page.indexOf("<Suspense");
   assert.equal(gate > -1 && gate < suspense, true);
   assert.match(page, /export const instant = false/);

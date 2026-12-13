@@ -1,5 +1,5 @@
-import { PRINTED_TEST_INBOX } from "@/lib/printed-test/email";
 import { SHEET_OFFER, type SheetOffer } from "@/lib/printed-test/offer";
+import type { UsAddress } from "@/lib/printed-test/address";
 import type { PrintedStatus } from "@/lib/printed-test/order";
 
 export type SheetOrder = {
@@ -15,7 +15,8 @@ export type SheetOrder = {
   item: string;
   priceUsd: string;
   country: string;
-  buyerEmail: typeof PRINTED_TEST_INBOX;
+  buyerEmail: string | null;
+  ship: UsAddress | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -25,7 +26,7 @@ export type StoredOrder = {
   etag: string;
 };
 
-const STATUSES = new Set<PrintedStatus>(["awaiting_payment", "paid", "proof_ready", "in_review"]);
+const STATUSES = new Set<PrintedStatus>(["awaiting_payment", "paid", "proof_ready", "in_review", "shipped"]);
 
 export function parseSheetOrder(raw: unknown): SheetOrder | null {
   if (!raw || typeof raw !== "object") {
@@ -45,9 +46,6 @@ export function parseSheetOrder(raw: unknown): SheetOrder | null {
     return null;
   }
   if (typeof row.redoUsed !== "boolean") {
-    return null;
-  }
-  if (row.buyerEmail !== PRINTED_TEST_INBOX) {
     return null;
   }
   if (row.proofPath !== null && typeof row.proofPath !== "string") {
@@ -72,9 +70,39 @@ export function parseSheetOrder(raw: unknown): SheetOrder | null {
     item: textOr(row.item, SHEET_OFFER.item),
     priceUsd: textOr(row.priceUsd, SHEET_OFFER.priceUsd),
     country: textOr(row.country, SHEET_OFFER.country),
-    buyerEmail: PRINTED_TEST_INBOX,
+    buyerEmail: parseEmail(row.buyerEmail),
+    ship: parseShip(row.ship),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
+  };
+}
+
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function parseEmail(value: unknown): string | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const email = value.trim().toLowerCase();
+  return EMAIL.test(email) ? email : null;
+}
+
+function parseShip(value: unknown): UsAddress | null {
+  if (!value || typeof value !== "object") {
+    return null;
+  }
+  const row = value as Partial<UsAddress>;
+  if (row.country !== "US" || typeof row.fullName !== "string" || typeof row.line1 !== "string") {
+    return null;
+  }
+  return {
+    fullName: row.fullName,
+    line1: row.line1,
+    line2: typeof row.line2 === "string" ? row.line2 : "",
+    city: typeof row.city === "string" ? row.city : "",
+    state: typeof row.state === "string" ? row.state : "",
+    postalCode: typeof row.postalCode === "string" ? row.postalCode : "",
+    country: "US",
   };
 }
 
@@ -101,6 +129,7 @@ const RANK: Record<PrintedStatus, number> = {
   paid: 1,
   proof_ready: 2,
   in_review: 3,
+  shipped: 4,
 };
 
 export function statusRank(status: PrintedStatus): number {
@@ -132,4 +161,15 @@ export function nextRedo(order: SheetOrder, nowIso: string): SheetOrder | "alrea
     proofAttempts: order.proofAttempts + 1,
     updatedAt: nowIso,
   };
+}
+
+/** A person marks the sheet shipped. Buyers cannot call this. */
+export function nextShipped(order: SheetOrder, nowIso: string): SheetOrder | "already" | null {
+  if (order.status === "shipped") {
+    return "already";
+  }
+  if (order.status !== "in_review") {
+    return null;
+  }
+  return { ...order, status: "shipped", updatedAt: nowIso };
 }

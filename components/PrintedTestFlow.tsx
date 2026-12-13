@@ -10,8 +10,9 @@ const LOOKS = [
   { id: "photo", label: "Original" },
 ];
 
-export function PrintedTestFlow() {
+export function PrintedTestFlow({ customer = false }: { customer?: boolean }) {
   const [look, setLook] = useState("cartoon");
+  const [email, setEmail] = useState("");
   const [preview, setPreview] = useState<string | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -51,20 +52,33 @@ export function PrintedTestFlow() {
       setNote("Add a photo first. The model is not called until after payment.");
       return;
     }
+    if (customer && !email.includes("@")) {
+      setNote("Add an email so we can write about this order.");
+      return;
+    }
     setBusy(true);
     try {
-      const response = await fetch("/api/printed-test/order", {
+      const image = await fileToDataUrl(file);
+      const response = await fetch(customer ? "/api/order-sheet" : "/api/printed-test/order", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ look, address: { ...address, country: "US" } }),
+        body: JSON.stringify({
+          look,
+          email: customer ? email : undefined,
+          image: customer ? image : undefined,
+          address: { ...address, country: "US" },
+        }),
       });
       const body = (await response.json()) as { orderId?: string; approveUrl?: string; error?: string };
       if (!response.ok || !body.orderId || !body.approveUrl) {
         setNote(body.error ?? "Sandbox checkout isn't available in this preview yet.");
         return;
       }
-      const dataUrl = await fileToDataUrl(file);
+      const dataUrl = customer ? image : await fileToDataUrl(file);
       sessionStorage.setItem(`sheetly-printed-photo:${body.orderId}`, dataUrl);
+      if (customer) {
+        sessionStorage.setItem(`sheetly-printed-email:${body.orderId}`, email.trim());
+      }
       sessionStorage.setItem(`sheetly-printed-look:${body.orderId}`, look);
       window.location.assign(body.approveUrl);
     } catch {
@@ -76,8 +90,12 @@ export function PrintedTestFlow() {
 
   return (
     <div className="container printed-test">
-      <h1>Printed sheet test</h1>
-      <p>A US sheet for $19.99 in the PayPal sandbox. This is not the $3.99 download pack.</p>
+      <h1>{customer ? "Order a sheet" : "Printed sheet test"}</h1>
+      {customer ? (
+        <p>An A5 sticker sheet. $19.99, shipped in the US. A person checks every sheet before it prints.</p>
+      ) : (
+        <p>A US sheet for $19.99 in the PayPal sandbox. This is not the $3.99 download pack.</p>
+      )}
       <p>
         The free looks stay on the <Link href="/#upload">home page</Link>. They do not call the model.
       </p>
@@ -119,6 +137,12 @@ export function PrintedTestFlow() {
             ))}
           </div>
         </fieldset>
+        {customer ? (
+          <label>
+            Email
+            <input className="field" type="email" value={email} autoComplete="email" onChange={(event) => setEmail(event.target.value)} required />
+          </label>
+        ) : null}
         <label>
           Full name
           <input className="field" value={address.fullName} autoComplete="name" onChange={(event) => setField("fullName", event.target.value)} required />
@@ -143,22 +167,22 @@ export function PrintedTestFlow() {
           ZIP code
           <input className="field" value={address.postalCode} autoComplete="postal-code" inputMode="numeric" onChange={(event) => setField("postalCode", event.target.value)} required />
         </label>
-        <p data-testid="printed-price">$19.99 USD · United States · PayPal sandbox</p>
+        <p data-testid="printed-price">{customer ? "$19.99 USD, shipped in the US." : "$19.99 USD · United States · PayPal sandbox"}</p>
         <button className="btn btn-primary" type="submit" disabled={busy}>
-          {busy ? "Opening sandbox…" : "Pay $19.99 in the sandbox"}
+          {busy ? (customer ? "Opening PayPal…" : "Opening sandbox…") : customer ? "Pay with PayPal" : "Pay $19.99 in the sandbox"}
         </button>
         {note ? (
           <p role="status">{note}</p>
         ) : null}
       </form>
       <p>
-        <Link href="/printed-test/terms">Draft terms</Link>
+        <Link href={customer ? "/terms" : "/printed-test/terms"}>{customer ? "Terms" : "Draft terms"}</Link>
         {" · "}
         <Link href="/printed-test/privacy">Privacy</Link>
         {" · "}
-        <Link href="/printed-test/refund">Refund</Link>
+        <Link href={customer ? "/refunds" : "/printed-test/refund"}>Refund</Link>
         {" · "}
-        <Link href="/printed-test/shipping">Shipping</Link>
+        <Link href={customer ? "/shipping" : "/printed-test/shipping"}>Shipping</Link>
       </p>
     </div>
   );

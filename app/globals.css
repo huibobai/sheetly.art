@@ -1496,6 +1496,12 @@ button.btn.btn-wrap {
   margin: 0;
 }
 
+.sheet-legal .legal-body,
+.sheet-legal .legal-body p,
+.sheet-legal .legal-body li {
+  text-align: center;
+}
+
 .printed-test label {
   display: grid;
   gap: 0.35rem;

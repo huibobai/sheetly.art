@@ -6,7 +6,7 @@ import { StickerCreator } from "@/components/StickerCreator";
 import { UploadLink } from "@/components/UploadLink";
 import { packNoteFromQuery } from "@/lib/pack-copy";
 import { isPrelaunch } from "@/lib/launch";
-import { printedTestEnabled } from "@/lib/printed-test/gate";
+import { printedFlowEnabled } from "@/lib/printed-test/gate";
 import { siteCopy } from "@/lib/site-copy";
 
 export default function Home({ searchParams }: PageProps<"/">) {
@@ -80,12 +80,12 @@ export default function Home({ searchParams }: PageProps<"/">) {
 
 async function PrintedTestLink() {
   await connection();
-  if (!printedTestEnabled()) {
+  if (!printedFlowEnabled()) {
     return null;
   }
   return (
     <p>
-      <Link href="/printed-test">Order a sheet</Link>
+      <Link href="/order-sheet">Order a sheet</Link>
     </p>
   );
 }
@@ -98,7 +98,7 @@ async function HomeEditor({ searchParams }: { searchParams: PageProps<"/">["sear
     <StickerCreator
       initialSheetId={sheetId}
       packNote={packNoteFromQuery(params.pack)}
-      printed={printedTestEnabled()}
+      printed={printedFlowEnabled()}
     />
   );
 }

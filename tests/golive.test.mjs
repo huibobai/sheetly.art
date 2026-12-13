@@ -1,0 +1,146 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { isBlockedOrderPath } from "../lib/launch.ts";
+import { orderMailRecipient, sheetActionMailKinds } from "../lib/printed-test/email.ts";
+import { printedFlowEnabled, printedLaunchEnabled, printedTestEnabled } from "../lib/printed-test/gate.ts";
+import { printedPaypalCredentials } from "../lib/printed-test/paypal.ts";
+import { PAYPAL_LIVE_API } from "../lib/paypal.ts";
+import { createUnconfirmedDraft, printfulDraftPayload } from "../lib/printed-test/printful.ts";
+import { parseSheetOrder } from "../lib/sheet-order/record.ts";
+import { mintReviewToken, readReviewToken, reviewDraft } from "../lib/sheet-order/review.ts";
+import { mintSheetToken } from "../lib/sheet-order/token.ts";
+import { parseOrderSheetBody } from "../lib/sheet-order/checkout.ts";
+import { siteCopy } from "../lib/site-copy.ts";
+
+const secret = { DOWNLOAD_SIGNING_SECRET: "test-secret" };
+const now = 1_700_000_000_000;
+const orderId = "3674c4ee-99fe-4427-917c-3519195e97e2";
+
+test("the launch switch stays off in production until it is set", () => {
+  assert.equal(printedLaunchEnabled({}), false);
+  assert.equal(printedTestEnabled({ SHEETLY_PRINTED_TEST: "1", VERCEL_ENV: "production" }), false);
+  assert.equal(printedFlowEnabled({ SHEETLY_PRINTED_TEST: "1", VERCEL_ENV: "production" }), false);
+  assert.equal(printedFlowEnabled({ SHEETLY_PRINTED_TEST: "1", VERCEL_ENV: "preview" }), true);
+  assert.equal(printedFlowEnabled({ SHEETLY_PRINTED_LAUNCH: "1", VERCEL_ENV: "production" }), true);
+});
+
+test("live PayPal is coded only behind the launch switch", () => {
+  const keys = { PAYPAL_CLIENT_ID: "client", PAYPAL_CLIENT_SECRET: "secret", PAYPAL_ENV: "live", VERCEL_ENV: "production" };
+  assert.equal(printedPaypalCredentials(keys), null);
+  const live = printedPaypalCredentials({ ...keys, SHEETLY_PRINTED_LAUNCH: "1" });
+  assert.equal(live && live.base, PAYPAL_LIVE_API);
+});
+
+test("old orders without email or address still load, and preview mail stays locked", () => {
+  const old = parseSheetOrder({
+    id: orderId,
+    status: "proof_ready",
+    look: "cartoon",
+    linkGeneration: 1,
+    proofAttempts: 1,
+    redoUsed: false,
+    approvedAt: null,
+    proofPath: "sheet-orders/proof.jpg",
+    sourcePath: null,
+    buyerEmail: "delivered@resend.dev",
+    createdAt: "2026-12-07T00:00:00.000Z",
+    updatedAt: "2026-12-07T00:00:00.000Z",
+  });
+  assert.ok(old);
+  assert.equal(old.ship, null);
+  const preview = { VERCEL_ENV: "preview", SHEETLY_PRINTED_TEST: "1" };
+  assert.equal(orderMailRecipient(preview, "person@example.com"), "delivered@resend.dev");
+  const launch = { VERCEL_ENV: "production", SHEETLY_PRINTED_LAUNCH: "1" };
+  assert.equal(orderMailRecipient(launch, "Person@Example.com"), "person@example.com");
+});
+
+test("the customer checkout path is not a blocked checkout url", () => {
+  assert.equal(isBlockedOrderPath("/order-sheet"), false);
+  assert.equal(isBlockedOrderPath("/shipping"), false);
+  assert.equal(isBlockedOrderPath("/refunds"), false);
+  for (const path of ["/order", "/orders", "/checkout", "/buy", "/cart", "/pay", "/payment", "/payments", "/api/checkout", "/api/order"]) {
+    assert.equal(isBlockedOrderPath(path), true, path);
+  }
+  const parsed = parseOrderSheetBody({
+    email: "person@example.com",
+    look: "cartoon",
+    address: { fullName: "Sheetly Test", line1: "1 Test Street", line2: "", city: "Austin", state: "TX", postalCode: "73301", country: "US" },
+  });
+  assert.equal(parsed && parsed.email, "person@example.com");
+  assert.equal(parseOrderSheetBody({ email: "nope", look: "cartoon", address: {} }), null);
+});
+
+test("a buyer token cannot review, and a draft never confirms", async () => {
+  const buyer = mintSheetToken(secret, orderId, 1, now);
+  assert.equal(readReviewToken(buyer, secret, now), null);
+  const review = mintReviewToken(secret, orderId, now);
+  assert.equal(readReviewToken(review, secret, now)?.orderId, orderId);
+  const urls = [];
+  const draft = await reviewDraft({
+    order: {
+      id: orderId,
+      status: "in_review",
+      look: "cartoon",
+      linkGeneration: 1,
+      proofAttempts: 1,
+      redoUsed: false,
+      approvedAt: null,
+      proofPath: "sheet-orders/proof.jpg",
+      sourcePath: "sheet-orders/source.jpg",
+      item: "A5 sticker sheet",
+      priceUsd: "19.99",
+      country: "US",
+      buyerEmail: "person@example.com",
+      ship: { fullName: "Sheetly Test", line1: "1 Test Street", line2: "", city: "Austin", state: "TX", postalCode: "73301", country: "US" },
+      createdAt: "2026-12-07T00:00:00.000Z",
+      updatedAt: "2026-12-07T00:00:00.000Z",
+    },
+    fileUrl: "https://example.invalid/sheet.png",
+    token: "printful-test",
+    fetchImpl: async (url, init) => {
+      urls.push(String(url));
+      const body = JSON.parse(init.body);
+      assert.equal(body.confirm, false);
+      return new Response(JSON.stringify({ code: 200, result: { id: 1, status: "draft" } }), { status: 200 });
+    },
+  });
+  assert.equal(draft.ok, true);
+  assert.equal(draft.confirm, false);
+  assert.equal(urls.some((url) => url.includes("/confirm")), false);
+  assert.deepEqual(sheetActionMailKinds("shipped"), ["shipped"]);
+  const empty = await createUnconfirmedDraft({
+    token: "",
+    payload: printfulDraftPayload({
+      orderId: "ptreview",
+      address: { fullName: "Sheetly Test", line1: "1 Test Street", line2: "", city: "Austin", state: "TX", postalCode: "73301", country: "US" },
+      fileUrl: "https://example.invalid/sheet.png",
+    }),
+    fetchImpl: async () => {
+      throw new Error("should not send");
+    },
+  });
+  assert.equal(empty.httpStatus, 0);
+});
+
+test("shipping and refund copy stays inside the legal rules", () => {
+  const shipping = readFileSync(new URL("../app/shipping/page.tsx", import.meta.url), "utf8");
+  const refunds = readFileSync(new URL("../app/refunds/page.tsx", import.meta.url), "utf8");
+  const terms = readFileSync(new URL("../lib/site-copy.ts", import.meta.url), "utf8");
+  for (const source of [shipping, refunds]) {
+    assert.equal(source.includes("\u2014"), false);
+    assert.equal(/governing law/i.test(source), false);
+    assert.match(source, /21 days/);
+    assert.match(source, /no return address/i);
+    assert.match(source, /Printful accepts the claim/);
+    assert.equal(source.includes("BrainStock"), false);
+    assert.match(source, /printedFlowEnabled/);
+  }
+  assert.match(shipping, /sheet-legal/);
+  assert.match(refunds, /sheet-legal/);
+  const on = siteCopy({ SHEETLY_PRINTED_TEST: "1", VERCEL_ENV: "preview" });
+  const off = siteCopy({});
+  assert.equal(on.termsWhat.includes("$3.99"), false);
+  assert.match(off.termsWhat, /\$3\.99/);
+  assert.equal(terms.includes("\u2014"), false);
+});

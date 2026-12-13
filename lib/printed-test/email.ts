@@ -1,6 +1,6 @@
 import type { Env } from "@/lib/download-secret";
 import { siteOrigin } from "@/lib/launch";
-import { printedTestEnabled } from "@/lib/printed-test/gate";
+import { printedLaunchEnabled, printedTestEnabled } from "@/lib/printed-test/gate";
 import { sheetOfferLine, sheetOrderIdLine, SHEET_OFFER } from "@/lib/printed-test/offer";
 import { mintSheetToken } from "@/lib/sheet-order/token";
 
@@ -11,7 +11,7 @@ export const PRINTED_EMAIL_FOOTER = "Sheetly";
 export type PrintedMailKind = "paid" | "proof_ready" | "approved" | "in_review" | "shipped";
 
 export type PrintedMessage = {
-  to: typeof PRINTED_TEST_INBOX;
+  to: string;
   kind: PrintedMailKind;
   subject: string;
   html: string;
@@ -46,8 +46,21 @@ function escapeHtml(value: string): string {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 }
 
-export function allowPrintedRecipient(to: string): to is typeof PRINTED_TEST_INBOX {
-  return to.trim().toLowerCase() === PRINTED_TEST_INBOX;
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** Preview mail stays on the test inbox. A real recipient is used only when the launch switch is on. */
+export function orderMailRecipient(env: Env, email?: string | null): string {
+  if (printedLaunchEnabled(env)) {
+    const next = email?.trim().toLowerCase() ?? "";
+    if (EMAIL.test(next)) {
+      return next;
+    }
+  }
+  return PRINTED_TEST_INBOX;
+}
+
+export function allowPrintedRecipient(to: string, env: Env = process.env): to is string {
+  return to.trim().toLowerCase() === orderMailRecipient(env, to);
 }
 
 /** Same returns sentences as the flag-on Terms page. Not a new policy. */
@@ -161,7 +174,14 @@ function launchHtml(kind: PrintedMailKind, orderId: string, href: string | null)
   return `<!DOCTYPE html><html lang="en"><body>${blocks.join("")}<p>${PRINTED_EMAIL_FOOTER}</p></body></html>`;
 }
 
-export function printedMessage(kind: PrintedMailKind, orderId: string, env: Env = process.env, requestUrl?: string, nowMs = Date.now()): PrintedMessage {
+export function printedMessage(
+  kind: PrintedMailKind,
+  orderId: string,
+  env: Env = process.env,
+  requestUrl?: string,
+  nowMs = Date.now(),
+  buyerEmail?: string | null,
+): PrintedMessage {
   const copy = COPY[kind];
   const launch = printedTestEnabled(env) || env.VERCEL_ENV === "production";
   const href = printedOrderHref(env, orderId, requestUrl, nowMs);
@@ -170,7 +190,7 @@ export function printedMessage(kind: PrintedMailKind, orderId: string, env: Env 
     ? launchHtml(kind, orderId, href)
     : `<!DOCTYPE html><html lang="en"><body><p>${escapeHtml(copy.text)}</p><p>${PRINTED_EMAIL_FOOTER}</p></body></html>`;
   return {
-    to: PRINTED_TEST_INBOX,
+    to: orderMailRecipient(env, buyerEmail),
     kind,
     subject: copy.subject,
     html,
@@ -232,7 +252,7 @@ export async function deliverPrintedMessage(
   env: Env,
   fetchImpl: typeof fetch = fetch,
 ): Promise<PrintedMailResult> {
-  if (!allowPrintedRecipient(message.to)) {
+  if (!allowPrintedRecipient(message.to, env)) {
     return { ok: false, status: null, resendId: null, errorName: null, errorMessage: null, result: "refused" };
   }
   const key = env.RESEND_API_KEY?.trim();
@@ -292,6 +312,7 @@ export const SHEET_ACTION_MAILS = {
   generate: ["proof_ready"],
   redo: ["proof_ready"],
   approve: ["approved", "in_review"],
+  shipped: ["shipped"],
 } as const;
 
 export type SheetMailAction = keyof typeof SHEET_ACTION_MAILS;
@@ -308,13 +329,19 @@ export async function sendSheetActionMails(input: {
   requestUrl?: string;
   fetchImpl?: typeof fetch;
   changed?: boolean;
+  email?: string | null;
 }): Promise<PrintedMailKind[]> {
   if (input.changed === false) {
     return [];
   }
   const kinds = sheetActionMailKinds(input.action);
   for (const kind of kinds) {
-    await sendPrintedMessage(printedMessage(kind, input.orderId, input.env, input.requestUrl), input.env, input.fetchImpl ?? fetch, input.orderId);
+    await sendPrintedMessage(
+      printedMessage(kind, input.orderId, input.env, input.requestUrl, Date.now(), input.email),
+      input.env,
+      input.fetchImpl ?? fetch,
+      input.orderId,
+    );
   }
   return kinds;
 }

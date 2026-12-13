@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { connection } from "next/server";
 import { notFound } from "next/navigation";
 import { RETURNS_LINE } from "@/lib/printed-test/email";
-import { printedTestEnabled } from "@/lib/printed-test/gate";
+import { printedFlowEnabled } from "@/lib/printed-test/gate";
 import { loadSheetView } from "@/lib/sheet-order/actions";
 import { blobOrderStore } from "@/lib/sheet-order/blob-store";
 import { readSheetToken } from "@/lib/sheet-order/token";
@@ -12,7 +12,7 @@ export const instant = false;
 
 export async function generateMetadata({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
-  if (!printedTestEnabled() || !readSheetToken(token, process.env)) {
+  if (!printedFlowEnabled() || !readSheetToken(token, process.env)) {
     notFound();
   }
   return {
@@ -24,7 +24,7 @@ export async function generateMetadata({ params }: { params: Promise<{ token: st
 
 export default async function Page({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
-  if (!printedTestEnabled() || !readSheetToken(token, process.env)) {
+  if (!printedFlowEnabled() || !readSheetToken(token, process.env)) {
     notFound();
   }
   return (

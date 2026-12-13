@@ -1,6 +1,6 @@
 import { connection } from "next/server";
 import { sendSheetActionMails } from "@/lib/printed-test/email";
-import { printedTestEnabled } from "@/lib/printed-test/gate";
+import { printedFlowEnabled } from "@/lib/printed-test/gate";
 import { approveSheet, redoSheet } from "@/lib/sheet-order/actions";
 import { blobOrderStore } from "@/lib/sheet-order/blob-store";
 
@@ -28,7 +28,7 @@ async function readAction(request: Request): Promise<string> {
 /** Approve or use the one free redo. Approval does not send the sheet to print. */
 export async function POST(request: Request, context: { params: Promise<{ token: string }> }) {
   await connection();
-  if (!printedTestEnabled()) {
+  if (!printedFlowEnabled()) {
     return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
   }
   const { token } = await context.params;
@@ -50,6 +50,7 @@ export async function POST(request: Request, context: { params: Promise<{ token:
       env: process.env,
       requestUrl: request.url,
       changed: result.changed,
+      email: result.order.buyerEmail,
     });
   }
   const form = !(request.headers.get("content-type") ?? "").includes("application/json");

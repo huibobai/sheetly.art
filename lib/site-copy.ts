@@ -1,9 +1,9 @@
 import type { Env } from "@/lib/download-secret";
-import { printedTestEnabled } from "@/lib/printed-test/gate";
+import { printedFlowEnabled } from "@/lib/printed-test/gate";
 
 /** Public sentences. Printed mode only replaces claims that are false for a shipped A5 sheet. */
 export function siteCopy(env: Env = process.env) {
-  const printed = printedTestEnabled(env);
+  const printed = printedFlowEnabled(env);
   return {
     printed,
     heroLead: printed
@@ -26,7 +26,7 @@ export function siteCopy(env: Env = process.env) {
       ? "Try the sticker maker. We print an A5 sheet and ship it to the US."
       : "Try the sticker maker. Printed sheets are not for sale yet.",
     bannerLink: printed ? "Order a sheet" : "Get an email when we open",
-    bannerHref: printed ? "/printed-test" : "/waitlist",
+    bannerHref: printed ? "/order-sheet" : "/waitlist",
     openingLead: printed
       ? "Make a sticker sheet on the home page. We print an A5 sheet and ship it to the US."
       : "Make a sticker sheet on the home page. You can download it and print it at home.",
@@ -40,7 +40,7 @@ export function siteCopy(env: Env = process.env) {
       ? "Sheetly is open. We print an A5 sticker sheet and ship it to the US for $19.99."
       : "Sheetly is open. Make a sticker sheet and print it at home.",
     termsWhat: printed
-      ? "Sheetly turns photos you add into a sticker sheet. We print an A5 sheet and ship it to the US for $19.99. You can keep the photo as it is, or ask for an AI style. The first 3 downloads are free. After that, a 5-sheet pack is $3.99 and adds 5 more downloads."
+      ? "Sheetly turns photos you add into a sticker sheet. We print an A5 sheet and ship it to the US for $19.99. You can keep the photo as it is, or ask for an AI style. The first 3 downloads are free."
       : "Sheetly turns photos you add into a sticker sheet you can download and print at home. You can keep the photo as it is, or ask for an AI style. The first 3 downloads are free. After that, a 5-sheet pack is $3.99 and adds 5 more downloads. Printed sheets delivered to your door are not offered yet. That service is coming soon.",
     termsDelivery: printed
       ? "We print an A5 sticker sheet and ship it to the US for $19.99. A person reviews a sheet before it is printed. No sheet may be sent to print unless that review mark is approved. You cannot set the mark yourself. We do not take physical returns. There is no return address. If a sheet arrives damaged or misprinted, or the parcel is lost, report it within 21 days of delivery and include photos. Use the contact form or the contact email. The remedy is a free reprint or a refund. A refund is not sent until the print provider accepts the claim."

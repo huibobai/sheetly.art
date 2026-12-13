@@ -1,5 +1,5 @@
 import type { Env } from "@/lib/download-secret";
-import { printedTestEnabled } from "@/lib/printed-test/gate";
+import { printedFlowEnabled } from "@/lib/printed-test/gate";
 import { readSheetToken } from "@/lib/sheet-order/token";
 
 /** Closed before the page streams. A bad, expired, or raw id is an HTTP 404. */
@@ -12,7 +12,7 @@ export function sheetLinkDenial(pathname: string, env: Env, nowMs = Date.now()):
     return null;
   }
   const token = decodeURIComponent((page ? parts[1] : parts[2]) ?? "");
-  if (!printedTestEnabled(env) || !readSheetToken(token, env, nowMs)) {
+  if (!printedFlowEnabled(env) || !readSheetToken(token, env, nowMs)) {
     return new Response("Not found", {
       status: 404,
       headers: {

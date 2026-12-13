@@ -11,16 +11,30 @@ import {
 } from "@/lib/paypal";
 import { paypalAccessToken, paypalCaptureOrder, paypalGetOrder } from "@/lib/paypal-api";
 import type { Env } from "@/lib/download-secret";
+import { printedLaunchEnabled } from "@/lib/printed-test/gate";
 
 /**
  * Same Orders v2 wallet path as the pack, forced onto the sandbox host.
  * Live credentials and the live API are refused. Missing keys are unavailable, not invented.
  */
 export function printedPaypalCredentials(env: Env): PayPalCredentials | null {
-  if (env.VERCEL_ENV === "production") {
+  const launch = printedLaunchEnabled(env);
+  const wantsLive = (env.PAYPAL_ENV ?? "").trim().toLowerCase() === "live";
+  if (env.VERCEL_ENV === "production" && !launch) {
     return null;
   }
-  if ((env.PAYPAL_ENV ?? "").trim().toLowerCase() === "live") {
+  if (wantsLive && !launch) {
+    return null;
+  }
+  if (launch && wantsLive) {
+    const clientId = env.PAYPAL_CLIENT_ID?.trim() ?? "";
+    const secret = env.PAYPAL_CLIENT_SECRET?.trim() ?? "";
+    if (!clientId || !secret) {
+      return null;
+    }
+    return { clientId, secret, base: PAYPAL_LIVE_API };
+  }
+  if (env.VERCEL_ENV === "production") {
     return null;
   }
   const base = paypalApiBase(env);

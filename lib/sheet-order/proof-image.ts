@@ -1,5 +1,5 @@
 import type { Env } from "@/lib/download-secret";
-import { printedTestEnabled } from "@/lib/printed-test/gate";
+import { printedFlowEnabled } from "@/lib/printed-test/gate";
 import type { OrderStore } from "@/lib/sheet-order/store";
 import { readSheetToken } from "@/lib/sheet-order/token";
 
@@ -13,7 +13,7 @@ function missed(): Response {
 /** Bytes for a signed link. A bad token is a real 404. The store URL is never returned. */
 export async function proofImageResponse(token: string, env: Env, store: OrderStore | null, nowMs = Date.now()): Promise<Response> {
   const opened = readSheetToken(token, env, nowMs);
-  if (!printedTestEnabled(env) || !opened || !store) {
+  if (!printedFlowEnabled(env) || !opened || !store) {
     return missed();
   }
   const stored = await store.get(opened.orderId);

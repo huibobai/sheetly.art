@@ -3,7 +3,7 @@ import type { UsAddress } from "@/lib/printed-test/address";
 import { PRINTED_TEST_TAG } from "@/lib/printed-test/spec";
 import { isStickerStyle } from "@/lib/sticker-styles";
 
-export type PrintedStatus = "awaiting_payment" | "paid" | "proof_ready" | "in_review";
+export type PrintedStatus = "awaiting_payment" | "paid" | "proof_ready" | "in_review" | "shipped";
 
 export type PrintedOrder = {
   id: string;

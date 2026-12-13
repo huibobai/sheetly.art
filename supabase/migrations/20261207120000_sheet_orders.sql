@@ -14,12 +14,22 @@ create table if not exists public.sheet_orders (
   proof_attempts integer not null default 0,
   redo_used boolean not null default false,
   approved_at timestamptz,
+  reviewed_at timestamptz,
+  shipped_at timestamptz,
+  email text,
+  ship_name text,
+  ship_line1 text,
+  ship_line2 text,
+  ship_city text,
+  ship_region text,
+  ship_postal_code text,
+  ship_country text,
   source_path text,
   proof_path text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   constraint sheet_orders_status_check check (
-    status in ('awaiting_payment', 'paid', 'proof_ready', 'in_review')
+    status in ('awaiting_payment', 'paid', 'proof_ready', 'in_review', 'shipped')
   ),
   constraint sheet_orders_generation_check check (link_generation >= 1),
   constraint sheet_orders_attempts_check check (proof_attempts >= 0)

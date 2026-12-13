@@ -51,6 +51,16 @@ function viewCopy(order: SheetOrder, proofHref: string | null): SheetView {
       canRedo: !order.redoUsed,
     };
   }
+  if (order.status === "shipped") {
+    return {
+      ...shared,
+      status: "shipped",
+      heading: "Shipped",
+      note: "The printed sheet has shipped.",
+      canApprove: false,
+      canRedo: false,
+    };
+  }
   return {
     ...shared,
     status: "in_review",
@@ -156,7 +166,7 @@ export function sheetLink(env: Env, orderId: string, requestUrl?: string, nowMs 
 export async function persistPrintedSheet(
   store: OrderStore,
   order: PrintedOrder,
-  options?: { nowMs?: number; sourcePath?: string | null },
+  options?: { nowMs?: number; sourcePath?: string | null; email?: string | null; ship?: SheetOrder["ship"] },
 ): Promise<boolean> {
   const nowMs = options?.nowMs ?? Date.now();
   const existing = await store.get(order.id);
@@ -176,7 +186,8 @@ export async function persistPrintedSheet(
     item: existing?.order.item ?? SHEET_OFFER.item,
     priceUsd: existing?.order.priceUsd ?? SHEET_OFFER.priceUsd,
     country: existing?.order.country ?? SHEET_OFFER.country,
-    buyerEmail: PRINTED_TEST_INBOX,
+    buyerEmail: options?.email ?? existing?.order.buyerEmail ?? null,
+    ship: options?.ship ?? existing?.order.ship ?? null,
     createdAt: order.createdAt,
     updatedAt: new Date(nowMs).toISOString(),
   };
@@ -231,6 +242,7 @@ export async function seedSheetOrder(input: {
       priceUsd: SHEET_OFFER.priceUsd,
       country: SHEET_OFFER.country,
       buyerEmail: PRINTED_TEST_INBOX,
+      ship: null,
       createdAt: new Date(nowMs).toISOString(),
       updatedAt: new Date(nowMs).toISOString(),
     };

@@ -1,0 +1,67 @@
+import { connection } from "next/server";
+import { sendSheetActionMails } from "@/lib/printed-test/email";
+import { printedFlowEnabled } from "@/lib/printed-test/gate";
+import { blobOrderStore } from "@/lib/sheet-order/blob-store";
+import { readReviewToken, reviewDraft, reviewShip } from "@/lib/sheet-order/review";
+
+export const maxDuration = 30;
+
+function json(body: Record<string, unknown>, status: number) {
+  return Response.json(body, { status, headers: { "cache-control": "private, no-store" } });
+}
+
+/** A person reviews the sheet. A buyer token cannot call this. Drafts stay unconfirmed. */
+export async function POST(request: Request) {
+  await connection();
+  if (!printedFlowEnabled()) {
+    return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
+  }
+  let token = "";
+  let action = "";
+  let fileUrl = "";
+  try {
+    const body = (await request.json()) as { token?: unknown; action?: unknown; fileUrl?: unknown };
+    token = typeof body.token === "string" ? body.token : "";
+    action = typeof body.action === "string" ? body.action : "";
+    fileUrl = typeof body.fileUrl === "string" ? body.fileUrl : "";
+  } catch {
+    return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
+  }
+  const opened = readReviewToken(token, process.env);
+  const store = blobOrderStore(process.env);
+  if (!opened || !store) {
+    return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
+  }
+  const stored = await store.get(opened.orderId);
+  if (!stored) {
+    return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
+  }
+  if (action === "draft") {
+    const draft = await reviewDraft({
+      order: stored.order,
+      fileUrl,
+      token: process.env.PRINTFUL_API_TOKEN,
+    });
+    if (!draft.ok || draft.confirm !== false) {
+      return json({ error: "That draft was not opened." }, 400);
+    }
+    return json({ ok: true, confirm: false }, 200);
+  }
+  if (action === "shipped") {
+    const shipped = await reviewShip(store, opened.orderId);
+    if (shipped.ok && shipped.changed) {
+      await sendSheetActionMails({
+        action: "shipped",
+        orderId: shipped.order.id,
+        env: process.env,
+        requestUrl: request.url,
+        email: shipped.order.buyerEmail,
+      });
+    }
+    if (!shipped.ok) {
+      return json({ error: "That order could not be marked shipped." }, shipped.status);
+    }
+    return json({ ok: true, status: shipped.order.status, changed: shipped.changed }, 200);
+  }
+  return json({ error: "That review action is not available." }, 400);
+}

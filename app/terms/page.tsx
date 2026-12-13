@@ -93,15 +93,24 @@ export default function TermsPage() {
       </LegalSection>
 
       <LegalSection title="Downloads">
-        <p>
-          You can download a sheet without an account. The first 3 downloads on a browser are free. A signed-in account
-          keeps that same limit of 3, even in a new browser. After that, a 5-sheet pack costs $3.99 and adds 5
-          downloads. PayPal processes that payment. We do not store card numbers.
-        </p>
-        <p>
-          If you paid and the extra downloads do not appear, email us and we will refund that pack. A download we
-          already gave you is not refunded.
-        </p>
+        {copy.printed ? (
+          <p>
+            You can download a sheet without an account. The first 3 downloads on a browser are free. A signed-in account
+            keeps that same limit of 3, even in a new browser.
+          </p>
+        ) : (
+          <>
+            <p>
+              You can download a sheet without an account. The first 3 downloads on a browser are free. A signed-in account
+              keeps that same limit of 3, even in a new browser. After that, a 5-sheet pack costs $3.99 and adds 5
+              downloads. PayPal processes that payment. We do not store card numbers.
+            </p>
+            <p>
+              If you paid and the extra downloads do not appear, email us and we will refund that pack. A download we
+              already gave you is not refunded.
+            </p>
+          </>
+        )}
       </LegalSection>
 
       <LegalSection title="Accounts">
