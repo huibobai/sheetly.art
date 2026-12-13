@@ -7,7 +7,7 @@ import { readAiCalls, runStyledProof, writeAiCalls } from "@/lib/printed-test/pr
 import { proofImageHref, putProofJpeg, readFalImage } from "@/lib/printed-test/proof-file";
 import { loadPrintedOrders, savePrintedOrders, upsertOrder } from "@/lib/printed-test/session";
 import { persistPrintedSheet } from "@/lib/sheet-order/actions";
-import { findPrintedOrder, orderWasKept } from "@/lib/sheet-order/customer";
+import { findPrintedOrder, orderWasKept, proofPictureKept } from "@/lib/sheet-order/customer";
 import { orderProofPath } from "@/lib/sheet-order/store";
 
 export const maxDuration = 60;
@@ -117,12 +117,14 @@ export async function POST(request: Request) {
     return json({ error: "The proof was made, but the picture was not kept." }, 502);
   }
   const filed = await putProofJpeg(env, orderId, proofBytes);
+  let blobWritten = false;
   if (found.store) {
-    const written = await found.store.writeBytes(orderProofPath(orderId), proofBytes);
-    if (!written && !filed.ok) {
-      return json({ error: "The proof was made, but the picture was not kept. The bucket write failed.", step: "bucket" }, 502);
-    }
-  } else if (!filed.ok) {
+    const proofPath = orderProofPath(orderId);
+    const written = await found.store.writeBytes(proofPath, proofBytes);
+    const kept = written ? await found.store.readBytes(proofPath) : null;
+    blobWritten = Boolean(kept && kept.length >= 32);
+  }
+  if (!proofPictureKept({ store: Boolean(found.store), blobWritten, legacyOk: filed.ok })) {
     return json({ error: "The proof was made, but the picture was not kept. The bucket write failed.", step: "bucket" }, 502);
   }
   proofUrl = proofImageHref(orderId);

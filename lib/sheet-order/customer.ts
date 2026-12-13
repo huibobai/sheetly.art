@@ -59,6 +59,17 @@ export function orderWasKept(input: { cookie: boolean; store: boolean }): boolea
   return input.cookie || input.store;
 }
 
+/**
+ * The signed sheet link and the print file read the order-store proof.
+ * A legacy jpeg does not stand in for that write.
+ */
+export function proofPictureKept(input: { store: boolean; blobWritten: boolean; legacyOk: boolean }): boolean {
+  if (input.store) {
+    return input.blobWritten;
+  }
+  return input.legacyOk;
+}
+
 export async function settleStoredCapture(
   store: OrderStore,
   input: { orderId: string; paypalOrderId: string; captureId: string },

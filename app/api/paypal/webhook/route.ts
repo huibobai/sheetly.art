@@ -11,6 +11,7 @@ import {
 } from "@/lib/paypal";
 import { paypalAccessToken, paypalGetOrder } from "@/lib/paypal-api";
 import { fulfillPackPurchase } from "@/lib/pack-purchase";
+import { printedCaptureFromNotice } from "@/lib/printed-test/paypal";
 import { blobOrderStore } from "@/lib/sheet-order/blob-store";
 import { settleStoredCapture } from "@/lib/sheet-order/customer";
 
@@ -73,10 +74,24 @@ export async function POST(request: Request) {
     if (!orders) {
       return store ? Response.json({ ok: true }) : Response.json({ error: "Payments aren't available right now." }, { status: 503 });
     }
+    const fetched = await paypalGetOrder({
+      creds,
+      token,
+      orderId: notice.orderId,
+      fetchImpl: fetch,
+    });
+    const decision = printedCaptureFromNotice({
+      notice,
+      order: fetched,
+      expectedCustomId: notice.customId,
+    });
+    if (!decision.ok) {
+      return Response.json({ ok: true });
+    }
     const settled = await settleStoredCapture(orders, {
       orderId: notice.customId,
-      paypalOrderId: notice.orderId,
-      captureId: notice.captureId,
+      paypalOrderId: decision.orderId,
+      captureId: decision.captureId,
     });
     if (settled === "failed") {
       return Response.json({ error: "Payments aren't available right now." }, { status: 503 });

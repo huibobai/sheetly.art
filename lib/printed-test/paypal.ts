@@ -7,6 +7,7 @@ import {
   capturesAgree,
   paypalApiBase,
   type CaptureAssessment,
+  type CaptureNotice,
   type PayPalCredentials,
 } from "@/lib/paypal";
 import { paypalAccessToken, paypalCaptureOrder, paypalGetOrder } from "@/lib/paypal-api";
@@ -166,6 +167,43 @@ export function assessPrintedPayPalOrder(
     return { ok: false, reason: "missing" };
   }
   return { ok: true, captureId: matched[0], orderId: record.id };
+}
+
+/**
+ * The webhook body is not enough. The PayPal GET has to be a completed
+ * 19.99 USD capture for this order, and it has to match the notice.
+ */
+export function printedCaptureFromNotice(input: {
+  notice: CaptureNotice;
+  order: unknown;
+  expectedCustomId: string;
+}): { ok: true; orderId: string; captureId: string } | { ok: false; reason: string } {
+  if (!input.notice.relevant || input.notice.incomplete) {
+    return { ok: false, reason: input.notice.relevant ? "incomplete" : "ignored" };
+  }
+  if (input.notice.customId !== input.expectedCustomId) {
+    return { ok: false, reason: "custom_id" };
+  }
+  if (input.notice.status !== "COMPLETED") {
+    return { ok: false, reason: "status" };
+  }
+  if (input.notice.currency !== PRINTED_CURRENCY) {
+    return { ok: false, reason: "currency" };
+  }
+  if (input.notice.amount !== PRINTED_PRICE_USD) {
+    return { ok: false, reason: "amount" };
+  }
+  const assessed = assessPrintedPayPalOrder(input.order, {
+    orderId: input.notice.orderId,
+    customId: input.expectedCustomId,
+  });
+  if (!assessed.ok) {
+    return { ok: false, reason: assessed.reason };
+  }
+  if (assessed.captureId !== input.notice.captureId) {
+    return { ok: false, reason: "replay" };
+  }
+  return { ok: true, orderId: assessed.orderId, captureId: assessed.captureId };
 }
 
 export function verifyPrintedCapture(input: {

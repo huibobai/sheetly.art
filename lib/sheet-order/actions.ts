@@ -167,7 +167,8 @@ export async function redoSheet(
     return { ok: false as const, status: 502 };
   }
   const written = await store.writeBytes(current.order.proofPath, bytes);
-  if (!written) {
+  const kept = written ? await store.readBytes(current.order.proofPath) : null;
+  if (!kept || kept.length < 32) {
     return { ok: false as const, status: 503 };
   }
   return saveTransition(store, opened.orderId, nextRedo, nowMs);

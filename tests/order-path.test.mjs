@@ -7,7 +7,8 @@ import { printedCookieSecret } from "../lib/printed-test/cookie-secret.ts";
 import { createPrintedOrder } from "../lib/printed-test/order.ts";
 import { runStyledProof } from "../lib/printed-test/proof.ts";
 import { persistPrintedSheet, redoSheet } from "../lib/sheet-order/actions.ts";
-import { orderWasKept, printedFromSheet, settleStoredCapture } from "../lib/sheet-order/customer.ts";
+import { orderWasKept, printedFromSheet, proofPictureKept, settleStoredCapture } from "../lib/sheet-order/customer.ts";
+import { printedCaptureFromNotice } from "../lib/printed-test/paypal.ts";
 import { memoryOrderStore } from "../lib/sheet-order/memory-store.ts";
 import { orderProofPath, orderSourcePath } from "../lib/sheet-order/store.ts";
 import { mintSheetToken } from "../lib/sheet-order/token.ts";
@@ -140,6 +141,96 @@ test("a refused redo does not use the free redo, and the live cap is not the tes
     runner: async () => ({ url: "https://v3.fal.media/files/live.jpg" }),
   });
   assert.equal(launch.ok, true);
+});
+
+test("a failed blob proof write does not mark the proof ready", async () => {
+  assert.equal(proofPictureKept({ store: true, blobWritten: false, legacyOk: true }), false);
+  assert.equal(proofPictureKept({ store: true, blobWritten: true, legacyOk: false }), true);
+  assert.equal(proofPictureKept({ store: false, blobWritten: false, legacyOk: true }), true);
+  const store = memoryOrderStore();
+  const orderId = "8acdf235-980a-48b2-b9c3-b200003f671e";
+  const proofPath = orderProofPath(orderId);
+  const sourcePath = orderSourcePath(orderId);
+  const jpeg = Buffer.from("jpeg-proof-bytes-0123456789abcdef");
+  await store.writeBytes(proofPath, jpeg);
+  await store.writeBytes(sourcePath, jpeg);
+  await store.put(
+    {
+      id: orderId,
+      status: "proof_ready",
+      look: "photo",
+      linkGeneration: 1,
+      proofAttempts: 1,
+      redoUsed: false,
+      approvedAt: null,
+      draftOpenedAt: null,
+      reviewedAt: null,
+      shippedAt: null,
+      proofPath,
+      sourcePath,
+      item: "A5 sticker sheet",
+      priceUsd: "19.99",
+      country: "US",
+      buyerEmail: "person@example.com",
+      ship: address,
+      paypalOrderId: null,
+      paypalCaptureId: null,
+      createdAt: new Date(now).toISOString(),
+      updatedAt: new Date(now).toISOString(),
+    },
+    null,
+  );
+  const token = mintSheetToken(env, orderId, 1, now);
+  const failing = {
+    ...store,
+    writeBytes: async () => false,
+  };
+  const missed = await redoSheet(failing, token, env, now, {
+    runner: async () => {
+      throw new Error("original look does not call the model");
+    },
+  });
+  assert.equal(missed.ok, false);
+  assert.equal(missed.status, 503);
+  assert.equal((await store.get(orderId)).order.redoUsed, false);
+  assert.equal((await store.get(orderId)).order.proofAttempts, 1);
+  const proof = readFileSync(new URL("../app/api/printed-test/proof/route.ts", import.meta.url), "utf8");
+  assert.ok(proof.indexOf("proofPictureKept(") < proof.indexOf("markProofReady("));
+  assert.equal(proof.includes("!written && !filed.ok"), false);
+});
+
+test("a printed webhook capture has to match a fetched 19.99 USD order", () => {
+  const orderId = "5O190127TN364715T";
+  const customId = "3674c4ee-99fe-4427-917c-3519195e97e2";
+  const notice = {
+    relevant: true,
+    incomplete: false,
+    orderId,
+    captureId: "CAP1",
+    customId,
+    amount: "19.99",
+    currency: "USD",
+    status: "COMPLETED",
+  };
+  const fetched = {
+    id: orderId,
+    status: "COMPLETED",
+    purchase_units: [
+      {
+        custom_id: customId,
+        amount: { currency_code: "USD", value: "19.99" },
+        payments: { captures: [{ id: "CAP1", status: "COMPLETED", amount: { currency_code: "USD", value: "19.99" } }] },
+      },
+    ],
+  };
+  assert.equal(printedCaptureFromNotice({ notice, order: fetched, expectedCustomId: customId }).ok, true);
+  assert.equal(printedCaptureFromNotice({ notice: { ...notice, amount: "3.99" }, order: fetched, expectedCustomId: customId }).ok, false);
+  assert.equal(printedCaptureFromNotice({ notice, order: null, expectedCustomId: customId }).ok, false);
+  const route = readFileSync(new URL("../app/api/paypal/webhook/route.ts", import.meta.url), "utf8");
+  const getOrder = route.indexOf("await paypalGetOrder");
+  const branch = route.indexOf("printedCaptureFromNotice({");
+  const settle = route.indexOf("await settleStoredCapture");
+  assert.ok(getOrder > 0 && getOrder < branch && branch < settle);
 });
 
 test("checkout mail uses the stored buyer, and the print file is the A5 sheet", () => {
