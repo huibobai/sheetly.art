@@ -3,12 +3,13 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 const creator = readFileSync(new URL("../components/StickerCreator.tsx", import.meta.url), "utf8");
+const lookChoices = readFileSync(new URL("../lib/look-choices.ts", import.meta.url), "utf8");
 const page = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
 const generate = readFileSync(new URL("../app/api/generate/route.ts", import.meta.url), "utf8");
 
 test("style chips stay the fixed samples, and a picked look does not filter the photo", () => {
-  assert.match(creator, /\/styles\/\$\{id\}\.webp/);
-  assert.match(creator, /name: "Original"/);
+  assert.match(lookChoices, /\/styles\/\$\{id\}\.webp/);
+  assert.match(lookChoices, /name: "Original"/);
   assert.match(creator, /src=\{displaySrc\(browseUrl\(photo\)\)\}/);
   assert.match(creator, /photo\.error && !styling && !photo\.style/);
   assert.doesNotMatch(creator, /renderStylePreview|style-preview-client|Quick preview, your download is freshly drawn/);

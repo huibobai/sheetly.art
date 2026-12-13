@@ -32,7 +32,8 @@ import {
   type SheetPreset,
 } from "@/lib/sheets";
 import type { SheetBackground, SheetCount, SheetSize } from "@/lib/sticker-sheet";
-import { isStickerStyle, STICKER_STYLES, STYLE_LABELS, styleLabel, type StickerStyle } from "@/lib/sticker-styles";
+import { lookChoices } from "@/lib/look-choices";
+import { isStickerStyle, styleLabel, type StickerStyle } from "@/lib/sticker-styles";
 import { createClient } from "@/lib/supabase/client";
 
 const MAX_PHOTOS = 8;
@@ -94,18 +95,6 @@ function savedDisplayUrl(photo: SheetPhoto) {
     return photo.results[photo.style] as string;
   }
   return photo.previewUrl;
-}
-
-function lookChoices(photoUrl: string | null, samples?: Partial<Record<string, string>>) {
-  const styles = STICKER_STYLES.map((id) => ({
-    id,
-    name: STYLE_LABELS[id],
-    image: samples ? (samples[id] ?? null) : `/styles/${id}.webp`,
-  })).filter((option) => option.image);
-  return [
-    ...styles,
-    { id: "photo", name: "Original", image: photoUrl ?? samples?.photo ?? "/styles/original.svg" },
-  ];
 }
 
 function StyleChoices({
@@ -770,7 +759,7 @@ export function StickerCreator({
   const firstStyled = first?.style ? first.results[first.style] : null;
   const stylingCount = finishing ? photos.filter((photo) => photo.style && !photo.results[photo.style]).length : 0;
 
-  const demoOptions = lookChoices(null, samplePhotos);
+  const demoOptions = lookChoices(null, samplePhotos, { picturedOnly: true });
 
   return (
     <div className="stack-lg">
