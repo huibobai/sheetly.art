@@ -1506,10 +1506,27 @@ button.btn.btn-wrap {
   margin-top: 3rem;
 }
 
+.hero.home-hero {
+  display: block;
+  width: 100%;
+}
+
+.home-hero h1 {
+  max-width: 100%;
+  overflow: visible;
+  white-space: normal;
+}
+
+.home-editor {
+  width: 100%;
+}
+
 .home-intro {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-xl);
-  align-items: center;
+  justify-items: center;
+  width: 100%;
   padding-block: var(--space-lg);
 }
 
@@ -1526,35 +1543,26 @@ button.btn.btn-wrap {
   margin: 0;
 }
 
-.home-sources,
-.home-sheet {
+.home-sources {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
-  width: min(100%, 16rem);
+  width: min(100%, 18rem);
 }
 
-.home-sources img,
-.home-die img {
+.home-sources img {
   display: block;
   width: 100%;
   aspect-ratio: 1;
-  object-fit: cover;
+  object-fit: contain;
   border-radius: 12px;
-  background: var(--color-paper-2);
-}
-
-.home-die {
-  display: block;
-  padding: 8px;
-  border: 2px solid var(--color-ink);
-  border-radius: 16px;
-  background: white;
+  background: var(--color-paper-3);
 }
 
 .home-sheet {
-  width: min(100%, 18rem);
-  padding: 12px;
+  display: block;
+  width: min(100%, 16rem);
+  height: auto;
   border: 2px solid var(--color-ink);
   border-radius: 18px;
   background: var(--color-paper-3);
@@ -1592,23 +1600,21 @@ button.btn.btn-wrap {
 .home-step-pic img {
   width: 100%;
   aspect-ratio: 1;
-  object-fit: cover;
+  object-fit: contain;
   border-radius: 8px;
+  background: var(--color-paper-3);
 }
 
-.home-step-sheet {
-  grid-template-columns: 1fr 1fr;
-  padding: 8px;
+.home-step-pic img.home-step-sheet {
+  grid-column: 1 / -1;
+  width: min(100%, 9rem);
+  height: auto;
+  aspect-ratio: auto;
+  object-fit: contain;
+  justify-self: center;
   border: 2px solid var(--color-ink);
   border-radius: 12px;
-  background: var(--color-paper);
-}
-
-.home-step-sheet span {
-  min-height: 2.5rem;
-  border: 2px solid var(--color-ink);
-  border-radius: 8px;
-  background: white;
+  box-shadow: var(--shadow-card);
 }
 
 .home-step-price {
@@ -1652,14 +1658,17 @@ button.btn.btn-wrap {
   font-size: var(--text-xs);
 }
 
-@media (min-width: 60rem) {
-  .home-intro {
-    grid-template-columns: minmax(16rem, 0.8fr) minmax(0, 1.2fr);
+@media (min-width: 40rem) {
+  .home-hero h1 {
+    white-space: nowrap;
   }
+}
 
+@media (min-width: 60rem) {
   .home-transform {
-    grid-template-columns: auto auto minmax(0, 1fr);
+    grid-template-columns: auto auto auto;
     align-items: center;
+    justify-content: center;
   }
 
   .home-transform figcaption {

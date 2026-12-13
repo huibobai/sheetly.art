@@ -8,11 +8,12 @@ import { siteCopy } from "@/lib/site-copy";
 import { STICKER_STYLES, STYLE_LABELS } from "@/lib/sticker-styles";
 
 const SOURCES = [
+  { src: "/home/portrait.webp", alt: "An adult" },
+  { src: "/home/apple.webp", alt: "An apple" },
   { src: "/styles/photo.webp", alt: "A photograph of a cat" },
-  { src: "/home/adult.svg", alt: "A drawing of an adult" },
-  { src: "/home/coffee.svg", alt: "A drawing of a cup of coffee" },
-  { src: "/home/keys.svg", alt: "A drawing of keys" },
 ] as const;
+
+const FINISHED_SHEET = "/home/sheet.webp";
 
 type HomeSearch = Promise<{ [key: string]: string | string[] | undefined }>;
 
@@ -21,7 +22,7 @@ export function PrintedHome({ searchParams }: { searchParams: HomeSearch }) {
   const copy = siteCopy();
   return (
     <>
-      <section className="hero">
+      <section className="hero home-hero">
         <div className="container home-intro">
           <div className="stage-copy">
             <h1>Your photo, now a sticker sheet</h1>
@@ -41,17 +42,14 @@ export function PrintedHome({ searchParams }: { searchParams: HomeSearch }) {
                 <path d="M2 12h40M32 4l10 8-10 8" fill="none" stroke="currentColor" strokeWidth="2" />
               </svg>
             </span>
-            <div className="home-sheet" aria-label="A finished A5 sticker sheet">
-              {SOURCES.map((item) => (
-                <span key={item.src} className="home-die">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={item.src} alt="" />
-                </span>
-              ))}
-            </div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img className="home-sheet" src={FINISHED_SHEET} alt="A finished A5 sticker sheet" />
             <figcaption>One photo, or several, becomes one A5 kiss-cut sheet.</figcaption>
           </figure>
         </div>
+      </section>
+
+      <section className="home-editor">
         <div className="container stage-grid">
           <Suspense fallback={<p className="muted">Getting the scissors out…</p>}>
             <HomeEditor searchParams={searchParams} />
@@ -69,7 +67,7 @@ export function PrintedHome({ searchParams }: { searchParams: HomeSearch }) {
             <li>
               <span className="num">1</span>
               <div className="home-step-pic">
-                {SOURCES.slice(0, 3).map((item) => (
+                {SOURCES.map((item) => (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img key={item.src} src={item.src} alt="" />
                 ))}
@@ -88,11 +86,9 @@ export function PrintedHome({ searchParams }: { searchParams: HomeSearch }) {
             </li>
             <li>
               <span className="num">3</span>
-              <div className="home-step-pic home-step-sheet" aria-hidden="true">
-                <span />
-                <span />
-                <span />
-                <span />
+              <div className="home-step-pic">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img className="home-step-sheet" src={FINISHED_SHEET} alt="A finished A5 sticker sheet" />
               </div>
               <h3>See the sheet</h3>
               <p>The preview on this page is free. The AI proof is made after you pay. One redo is free.</p>
