@@ -16,6 +16,11 @@ const PERSON = "/home/person.webp";
 const PET = "/styles/photo.webp";
 const FINISHED_SHEET = "/home/sheet.webp";
 const PET_SHEET = "/home/sheet-pet.webp";
+const LOOK_ART: Partial<Record<(typeof STICKER_STYLES)[number], string>> = {
+  cartoon: "/home/pet-cartoon.webp",
+  watercolor: "/home/pet-watercolor.webp",
+  "pixel-art": "/home/pet-pixel-art.webp",
+};
 
 type HomeSearch = Promise<{ [key: string]: string | string[] | undefined }>;
 
@@ -77,9 +82,11 @@ export function PrintedHome({ searchParams }: { searchParams: HomeSearch }) {
               <span className="num">2</span>
               <div className="home-step-pic">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={PERSON} alt="" />
+                <img src={LOOK_ART.cartoon} alt="" />
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={PET} alt="" />
+                <img src={LOOK_ART.watercolor} alt="" />
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={LOOK_ART["pixel-art"]} alt="" />
               </div>
               <h3>Pick a look</h3>
               <p>Nine looks. One keeps the photo. The AI proof is made after you pay. One redo is free.</p>
@@ -123,10 +130,12 @@ export function PrintedHome({ searchParams }: { searchParams: HomeSearch }) {
               <img src={PET} alt="" />
               <span>Original</span>
             </li>
-            {STICKER_STYLES.map((id, index) => (
+            {STICKER_STYLES.map((id) => (
               <li key={id}>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={index % 2 === 0 ? PERSON : PET} alt="" />
+                {LOOK_ART[id] ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={LOOK_ART[id]} alt="" />
+                ) : null}
                 <span>{STYLE_LABELS[id]}</span>
               </li>
             ))}
@@ -146,7 +155,7 @@ async function HomeEditor({ searchParams }: { searchParams: HomeSearch }) {
       initialSheetId={sheetId}
       packNote={packNoteFromQuery(params.pack)}
       printed={printedFlowEnabled()}
-      samplePhotos={{ person: PERSON, pet: PET }}
+      samplePhotos={{ photo: PET, ...LOOK_ART }}
       demoPreview={
         <div className="demo-sheet home-editor-preview">
           {/* eslint-disable-next-line @next/next/no-img-element */}

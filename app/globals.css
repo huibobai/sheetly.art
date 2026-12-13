@@ -453,14 +453,18 @@ button.btn.btn-wrap {
   background: var(--color-accent-soft);
 }
 
-.chip img,
-.chip-swatch {
+.chip img {
   width: 100%;
   height: auto;
   aspect-ratio: 1;
   border-radius: 8px;
-  object-fit: cover;
+  object-fit: contain;
   background: var(--color-paper-2);
+}
+
+.chip:not(:has(img)) {
+  justify-content: center;
+  align-self: stretch;
 }
 
 .chip span {
@@ -1678,7 +1682,7 @@ button.btn.btn-wrap {
 .home-looks img {
   width: 100%;
   aspect-ratio: 1;
-  object-fit: cover;
+  object-fit: contain;
   border: 2px solid var(--color-ink);
   border-radius: 12px;
   background: var(--color-paper-3);

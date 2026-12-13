@@ -96,14 +96,14 @@ function savedDisplayUrl(photo: SheetPhoto) {
   return photo.previewUrl;
 }
 
-function lookChoices(photoUrl: string | null, samples?: { person: string; pet: string }) {
+function lookChoices(photoUrl: string | null, samples?: Partial<Record<string, string>>) {
   return [
-    ...STICKER_STYLES.map((id, index) => ({
+    ...STICKER_STYLES.map((id) => ({
       id,
       name: STYLE_LABELS[id],
-      image: samples ? (index % 2 === 0 ? samples.person : samples.pet) : `/styles/${id}.webp`,
+      image: samples ? (samples[id] ?? null) : `/styles/${id}.webp`,
     })),
-    { id: "photo", name: "Original", image: photoUrl ?? samples?.pet ?? "/styles/original.svg" },
+    { id: "photo", name: "Original", image: photoUrl ?? samples?.photo ?? "/styles/original.svg" },
   ];
 }
 
@@ -121,7 +121,7 @@ function StyleChoices({
   onChange: (value: string) => void;
   label: string;
   photoUrl?: string | null;
-  samples?: { person: string; pet: string };
+  samples?: Partial<Record<string, string>>;
   disabled?: boolean;
   rightsConfirmed: boolean;
   hintId: string;
@@ -164,9 +164,7 @@ function StyleChoices({
                   loading={isStyleThumb ? "lazy" : undefined}
                   decoding="async"
                 />
-              ) : (
-                <span className="chip-swatch" />
-              )}
+              ) : null}
               <span>{option.name}</span>
             </button>
           );
@@ -187,7 +185,7 @@ export function StickerCreator({
   packNote?: string | null;
   printed?: boolean;
   demoPreview?: ReactNode;
-  samplePhotos?: { person: string; pet: string };
+  samplePhotos?: Partial<Record<string, string>>;
 }) {
   const { user, loading, ensureAnonymousSession } = useAuth();
   const [photos, setPhotos] = useState<SheetPhoto[]>([]);
@@ -835,9 +833,7 @@ export function StickerCreator({
                   {option.image ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={option.image} alt="" width={400} height={400} />
-                  ) : (
-                    <span className="chip-swatch" />
-                  )}
+                  ) : null}
                   <span>{option.name}</span>
                 </button>
               ))}
