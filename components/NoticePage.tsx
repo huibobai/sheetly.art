@@ -10,7 +10,7 @@ export function NoticePage({
   action?: { href: string; label: string };
 }) {
   return (
-    <section className="band">
+    <section className="band footer-page">
       <div className="container stack-lg">
         <h1>{title}</h1>
         <p className="lead">{body}</p>

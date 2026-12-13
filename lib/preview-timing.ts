@@ -9,6 +9,7 @@ export type PreviewTiming = {
   duration: number;
   startTime: number;
   photoId?: string;
+  style?: string;
 };
 
 declare global {
@@ -56,6 +57,46 @@ export function markPreviewsVisible(photoId: string) {
     duration,
     startTime,
     photoId,
+  };
+  const list = window.__previewTimings ?? [];
+  list.push(entry);
+  window.__previewTimings = list;
+  if (perfLogging()) {
+    console.debug("[preview]", entry.name, entry);
+  }
+}
+
+/** Starts the clock when a visitor picks a look. The paint mark closes it. */
+export function markLookPicked(photoId: string, style: string) {
+  if (typeof performance === "undefined") {
+    return;
+  }
+  performance.mark(`look-pick:${photoId}:${style}`);
+}
+
+/** Records look-pick to the moment the styled preview is committed for paint. */
+export function markLookPainted(photoId: string, style: string) {
+  if (typeof performance === "undefined" || typeof window === "undefined") {
+    return;
+  }
+  const start = `look-pick:${photoId}:${style}`;
+  const end = `look-paint:${photoId}:${style}`;
+  performance.mark(end);
+  let duration = 0;
+  let startTime = performance.now();
+  try {
+    const measure = performance.measure(`look-pick-to-paint:${photoId}:${style}`, start, end);
+    duration = measure.duration;
+    startTime = measure.startTime;
+  } catch {
+    duration = 0;
+  }
+  const entry: PreviewTiming = {
+    name: "look-pick-to-paint",
+    duration,
+    startTime,
+    photoId,
+    style,
   };
   const list = window.__previewTimings ?? [];
   list.push(entry);

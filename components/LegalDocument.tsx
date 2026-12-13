@@ -56,13 +56,11 @@ export function LegalDocument({
   children: ReactNode;
 }) {
   return (
-    <div className="container" style={{ paddingBlock: "var(--space-2xl)" }}>
-      <article className="panel stack-lg" style={{ maxWidth: "46rem" }}>
-        <h1 className="font-display text-3xl font-bold tracking-tight sm:text-4xl" style={{ maxWidth: "none" }}>
-          {title}
-        </h1>
-        <p className="mt-4 text-sm leading-6 text-muted">{lede}</p>
-        <div className="stack-lg text-sm leading-6">{children}</div>
+    <div className="container legal-shell footer-page">
+      <article className="panel stack-lg legal-doc">
+        <h1 className="legal-title">{title}</h1>
+        <p className="legal-lede">{lede}</p>
+        <div className="legal-body stack-lg">{children}</div>
       </article>
     </div>
   );
@@ -85,7 +83,7 @@ export function LegalLinks({ current }: { current: "terms" | "privacy" | "copyri
     { href: "/contact", id: "contact" as const, label: "Contact" },
   ];
   return (
-    <nav aria-label="Legal pages" className="flex flex-wrap gap-x-4 gap-y-2 text-sm">
+    <nav aria-label="Legal pages" className="legal-links">
       {items.map((item) =>
         item.id === current ? (
           <span key={item.id} aria-current="page" className="font-semibold text-foreground">
