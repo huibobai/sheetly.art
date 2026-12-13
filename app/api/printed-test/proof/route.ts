@@ -82,6 +82,9 @@ export async function POST(request: Request) {
   if (!step) {
     return json({ error: "The model proof runs only after the sandbox payment is confirmed." }, 400);
   }
+  if (!found.store) {
+    return json({ error: "The proof could not be kept.", step: "bucket" }, 503);
+  }
   if (!image && found.store) {
     const stored = await found.store.get(orderId);
     image = stored?.order.sourcePath ? await found.store.readBytes(stored.order.sourcePath) : null;
@@ -116,7 +119,7 @@ export async function POST(request: Request) {
   if (!proofBytes) {
     return json({ error: "The proof was made, but the picture was not kept." }, 502);
   }
-  const filed = await putProofJpeg(env, orderId, proofBytes);
+  await putProofJpeg(env, orderId, proofBytes);
   let blobWritten = false;
   if (found.store) {
     const proofPath = orderProofPath(orderId);
@@ -124,7 +127,7 @@ export async function POST(request: Request) {
     const kept = written ? await found.store.readBytes(proofPath) : null;
     blobWritten = Boolean(kept && kept.length >= 32);
   }
-  if (!proofPictureKept({ store: Boolean(found.store), blobWritten, legacyOk: filed.ok })) {
+  if (!proofPictureKept({ store: Boolean(found.store), blobWritten })) {
     return json({ error: "The proof was made, but the picture was not kept. The bucket write failed.", step: "bucket" }, 502);
   }
   proofUrl = proofImageHref(orderId);

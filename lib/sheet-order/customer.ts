@@ -61,13 +61,10 @@ export function orderWasKept(input: { cookie: boolean; store: boolean }): boolea
 
 /**
  * The signed sheet link and the print file read the order-store proof.
- * A legacy jpeg does not stand in for that write.
+ * A missing store, or a failed write, means the picture was not kept.
  */
-export function proofPictureKept(input: { store: boolean; blobWritten: boolean; legacyOk: boolean }): boolean {
-  if (input.store) {
-    return input.blobWritten;
-  }
-  return input.legacyOk;
+export function proofPictureKept(input: { store: boolean; blobWritten: boolean }): boolean {
+  return input.store && input.blobWritten;
 }
 
 export async function settleStoredCapture(

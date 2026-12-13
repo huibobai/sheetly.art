@@ -144,9 +144,10 @@ test("a refused redo does not use the free redo, and the live cap is not the tes
 });
 
 test("a failed blob proof write does not mark the proof ready", async () => {
-  assert.equal(proofPictureKept({ store: true, blobWritten: false, legacyOk: true }), false);
-  assert.equal(proofPictureKept({ store: true, blobWritten: true, legacyOk: false }), true);
-  assert.equal(proofPictureKept({ store: false, blobWritten: false, legacyOk: true }), true);
+  assert.equal(proofPictureKept({ store: true, blobWritten: false }), false);
+  assert.equal(proofPictureKept({ store: true, blobWritten: true }), true);
+  assert.equal(proofPictureKept({ store: false, blobWritten: false }), false);
+  assert.equal(proofPictureKept({ store: false, blobWritten: true }), false);
   const store = memoryOrderStore();
   const orderId = "8acdf235-980a-48b2-b9c3-b200003f671e";
   const proofPath = orderProofPath(orderId);
@@ -195,8 +196,11 @@ test("a failed blob proof write does not mark the proof ready", async () => {
   assert.equal((await store.get(orderId)).order.redoUsed, false);
   assert.equal((await store.get(orderId)).order.proofAttempts, 1);
   const proof = readFileSync(new URL("../app/api/printed-test/proof/route.ts", import.meta.url), "utf8");
+  assert.ok(proof.indexOf("The proof could not be kept.") < proof.indexOf("runStyledProof({"));
   assert.ok(proof.indexOf("proofPictureKept(") < proof.indexOf("markProofReady("));
-  assert.equal(proof.includes("!written && !filed.ok"), false);
+  assert.equal(proof.includes("legacyOk"), false);
+  const sheet = readFileSync(new URL("../app/api/my-sheet/[token]/route.ts", import.meta.url), "utf8");
+  assert.ok(sheet.indexOf("if (!store)") < sheet.indexOf("redoSheet(store"));
 });
 
 test("a printed webhook capture has to match a fetched 19.99 USD order", () => {
