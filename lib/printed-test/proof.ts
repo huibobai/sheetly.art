@@ -1,10 +1,16 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import type { Env } from "@/lib/download-secret";
 import { isFalMediaHost } from "@/lib/image-source";
+import { printedLaunchEnabled } from "@/lib/printed-test/gate";
 import { PROOF_CALL_CAP, PROOF_MODEL, PROOF_SPEND_CAP, PROOF_USD } from "@/lib/printed-test/spec";
 import { STYLE_PROMPTS, isStickerStyle } from "@/lib/sticker-styles";
 
 const LEDGER = "/tmp/sheetly-printed-ai.json";
+
+function ledgerFile(): string {
+  const custom = process.env.SHEETLY_PROOF_LEDGER?.trim() ?? "";
+  return custom || LEDGER;
+}
 
 export function proofSpend(calls: number): number {
   return Number((calls * PROOF_USD).toFixed(2));
@@ -25,7 +31,7 @@ export function reserveProofCall(usedCalls: number): { ok: true; calls: number; 
 
 export function readAiCalls(): number {
   try {
-    const parsed = JSON.parse(readFileSync(LEDGER, "utf8")) as { calls?: unknown };
+    const parsed = JSON.parse(readFileSync(ledgerFile(), "utf8")) as { calls?: unknown };
     return typeof parsed.calls === "number" && Number.isInteger(parsed.calls) && parsed.calls >= 0 ? parsed.calls : 0;
   } catch {
     return 0;
@@ -33,7 +39,7 @@ export function readAiCalls(): number {
 }
 
 export function writeAiCalls(calls: number) {
-  writeFileSync(LEDGER, JSON.stringify({ calls }));
+  writeFileSync(ledgerFile(), JSON.stringify({ calls }));
 }
 
 export type ProofImage = { url: string };
@@ -102,7 +108,9 @@ export async function runStyledProof(input: {
   if (input.look === "photo" || !isStickerStyle(input.look)) {
     return { ok: false, reason: "photo", calls, spendUsd };
   }
-  const reserved = reserveProofCall(calls);
+  const reserved = printedLaunchEnabled(input.env)
+    ? { ok: true as const, calls: calls + 1, spendUsd: proofSpend(calls + 1) }
+    : reserveProofCall(calls);
   if (!reserved.ok) {
     return { ok: false, reason: "cap", calls, spendUsd };
   }

@@ -20,6 +20,8 @@ export type SheetOrder = {
   country: string;
   buyerEmail: string | null;
   ship: UsAddress | null;
+  paypalOrderId: string | null;
+  paypalCaptureId: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -78,9 +80,15 @@ export function parseSheetOrder(raw: unknown): SheetOrder | null {
     country: textOr(row.country, SHEET_OFFER.country),
     buyerEmail: parseEmail(row.buyerEmail),
     ship: parseShip(row.ship),
+    paypalOrderId: parsePayPalId(row.paypalOrderId),
+    paypalCaptureId: parsePayPalId(row.paypalCaptureId),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
+}
+
+function parsePayPalId(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

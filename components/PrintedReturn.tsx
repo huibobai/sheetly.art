@@ -38,6 +38,7 @@ export function PrintedReturn({ customer = false }: { customer?: boolean }) {
           signal: controller.signal,
         });
         if (!response.ok) {
+          await confirmPayment();
           return;
         }
         const body = (await response.json()) as {
@@ -57,7 +58,9 @@ export function PrintedReturn({ customer = false }: { customer?: boolean }) {
         if (body.status === "paid") {
           setStage("paid");
           setNote("Payment confirmed. The proof has not been made yet.");
+          return;
         }
+        await confirmPayment();
       } catch {
         // A cancelled load or a missing order leaves the confirm button in place.
       }
@@ -93,21 +96,13 @@ export function PrintedReturn({ customer = false }: { customer?: boolean }) {
 
   async function makeProof(action: "generate" | "redo") {
     const image = sessionStorage.getItem(`sheetly-printed-photo:${orderId}`);
-    if (!image) {
-      setNote(
-        customer
-          ? "Add the photo again from the order page. The model still waits for a confirmed payment."
-          : "Add the photo again from the test page. The model still waits for a confirmed payment.",
-      );
-      return;
-    }
     setBusy(true);
     setNote(null);
     try {
       const response = await fetch("/api/printed-test/proof", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ orderId, action, image }),
+        body: JSON.stringify(image ? { orderId, action, image } : { orderId, action }),
       });
       const body = (await response.json()) as { error?: string; proofHref?: string | null; redoUsed?: boolean };
       if (!response.ok) {

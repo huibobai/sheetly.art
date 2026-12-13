@@ -1,24 +1,12 @@
 import { cookies } from "next/headers";
 import type { Env } from "@/lib/download-secret";
+import { printedCookieSecret } from "@/lib/printed-test/cookie-secret";
 import type { PrintedOrder } from "@/lib/printed-test/order";
 import { openOrders, sealOrders } from "@/lib/printed-test/seal";
 
-const COOKIE = "sheetly_printed_test";
+export { printedCookieSecret } from "@/lib/printed-test/cookie-secret";
 
-export function printedCookieSecret(env: Env): string | null {
-  if (env.VERCEL_ENV === "production" || env.NODE_ENV === "production") {
-    const dedicated = env.DOWNLOAD_SIGNING_SECRET?.trim() ?? "";
-    if (env.VERCEL_ENV === "production") {
-      return null;
-    }
-    return dedicated || null;
-  }
-  const dedicated = env.DOWNLOAD_SIGNING_SECRET?.trim() ?? "";
-  if (dedicated) {
-    return dedicated;
-  }
-  return "printed-test-local";
-}
+const COOKIE = "sheetly_printed_test";
 
 export async function loadPrintedOrders(env: Env = process.env): Promise<PrintedOrder[] | null> {
   const secret = printedCookieSecret(env);

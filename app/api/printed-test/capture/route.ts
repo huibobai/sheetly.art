@@ -1,7 +1,7 @@
 import { connection } from "next/server";
 import { sendSheetActionMails } from "@/lib/printed-test/email";
 import { persistPrintedSheet } from "@/lib/sheet-order/actions";
-import { blobOrderStore } from "@/lib/sheet-order/blob-store";
+import { findPrintedOrder, orderWasKept } from "@/lib/sheet-order/customer";
 import { printedFlowEnabled } from "@/lib/printed-test/gate";
 import { decodeImage } from "@/lib/printed-test/image";
 import { markPaid } from "@/lib/printed-test/order";
@@ -33,8 +33,9 @@ export async function POST(request: Request) {
   }
   const env = process.env;
   const orders = await loadPrintedOrders(env);
-  const current = orders?.find((order) => order.id === orderId) ?? null;
-  if (!orders || !current || !isPayPalOrderId(current.paypalOrderId)) {
+  const found = await findPrintedOrder(env, orderId, orders);
+  const current = found.order;
+  if (!current || !isPayPalOrderId(current.paypalOrderId)) {
     return json({ error: "That payment could not be confirmed." }, 400);
   }
   const verified = await capturePrintedPayPalOrder({
@@ -49,24 +50,32 @@ export async function POST(request: Request) {
   if (!paid) {
     return json({ error: "That payment could not be confirmed." }, 402);
   }
-  const saved = await savePrintedOrders(upsertOrder(orders, paid.order), env);
-  if (!saved) {
+  const cookieSaved = found.cookieOrders ? await savePrintedOrders(upsertOrder(found.cookieOrders, paid.order), env) : false;
+  let buyerEmail: string | null = null;
+  let storeSaved = false;
+  if (found.store) {
+    let sourcePath: string | null = null;
+    if (source) {
+      sourcePath = orderSourcePath(paid.order.id);
+      const kept = await found.store.writeBytes(sourcePath, source);
+      if (!kept) {
+        sourcePath = null;
+      }
+    }
+    storeSaved = await persistPrintedSheet(found.store, paid.order, { sourcePath });
+    buyerEmail = (await found.store.get(paid.order.id))?.order.buyerEmail ?? null;
+  }
+  if (!orderWasKept({ cookie: cookieSaved, store: storeSaved })) {
     return json({ error: "That payment could not be confirmed." }, 503);
   }
   if (!paid.replay) {
-    const store = blobOrderStore(env);
-    if (store) {
-      let sourcePath: string | null = null;
-      if (source) {
-        sourcePath = orderSourcePath(paid.order.id);
-        const kept = await store.writeBytes(sourcePath, source);
-        if (!kept) {
-          sourcePath = null;
-        }
-      }
-      await persistPrintedSheet(store, paid.order, { sourcePath });
-    }
-    await sendSheetActionMails({ action: "paid", orderId: paid.order.id, env, requestUrl: request.url });
+    await sendSheetActionMails({
+      action: "paid",
+      orderId: paid.order.id,
+      env,
+      requestUrl: request.url,
+      email: buyerEmail,
+    });
   }
   return json({ ok: true, status: paid.order.status, replay: paid.replay }, 200);
 }

@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { test } from "node:test";
+
+const ledgerDir = mkdtempSync(path.join(tmpdir(), "sheetly-proof-"));
+process.env.SHEETLY_PROOF_LEDGER = path.join(ledgerDir, "ledger.json");
+writeFileSync(process.env.SHEETLY_PROOF_LEDGER, JSON.stringify({ calls: 0 }));
 import { isBlockedOrderPath } from "../lib/launch.ts";
 import { RETURNS_LINE } from "../lib/printed-test/email.ts";
 import { maySubmitForFulfilment } from "../lib/printed-test/order.ts";

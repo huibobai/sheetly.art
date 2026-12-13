@@ -1,7 +1,7 @@
 import type { Env } from "@/lib/download-secret";
 import { PRINTED_TEST_INBOX, printedOrderHref } from "@/lib/printed-test/email";
 import type { PrintedOrder } from "@/lib/printed-test/order";
-import { proofObjectPath, readFalImage } from "@/lib/printed-test/proof-file";
+import { readFalImage } from "@/lib/printed-test/proof-file";
 import { readAiCalls, runStyledProof, writeAiCalls, type ProofRunner } from "@/lib/printed-test/proof";
 import { sheetOfferLine, sheetOrderIdLine, SHEET_OFFER } from "@/lib/printed-test/offer";
 import { nextApproved, nextRedo, offerOf, statusRank, type SheetOrder } from "@/lib/sheet-order/record";
@@ -128,35 +128,49 @@ export async function redoSheet(
   if (!opened) {
     return { ok: false as const, status: 404 };
   }
-  const claimed = await saveTransition(store, opened.orderId, nextRedo, nowMs);
-  if (!claimed.ok || !claimed.changed) {
-    return claimed;
+  const current = await store.get(opened.orderId);
+  if (!current) {
+    return { ok: false as const, status: 404 };
   }
-  const source = claimed.order.sourcePath ? await store.readBytes(claimed.order.sourcePath) : null;
+  if (current.order.redoUsed) {
+    return { ok: true as const, status: 200, changed: false, order: current.order };
+  }
+  if (current.order.status !== "proof_ready" || current.order.proofAttempts !== 1 || !current.order.proofPath || !current.order.sourcePath) {
+    return { ok: false as const, status: 400 };
+  }
+  const source = await store.readBytes(current.order.sourcePath);
   if (!source) {
     return { ok: false as const, status: 503 };
   }
-  const proof = await runStyledProof({
-    env,
-    look: "cartoon",
-    bytes: source,
-    usedCalls: readAiCalls(),
-    runner: hooks?.runner,
-  });
-  if (!proof.ok) {
-    return { ok: false as const, status: proof.reason === "cap" ? 429 : 503 };
+  let bytes: Buffer | null = null;
+  if (current.order.look === "photo") {
+    bytes = source;
+  } else {
+    const proof = await runStyledProof({
+      env,
+      look: current.order.look,
+      bytes: source,
+      usedCalls: readAiCalls(),
+      runner: hooks?.runner,
+    });
+    if (!proof.ok) {
+      if (proof.reason !== "cap" && proof.reason !== "photo" && proof.reason !== "unavailable") {
+        writeAiCalls(proof.calls);
+      }
+      return { ok: false as const, status: proof.reason === "cap" ? 429 : 503 };
+    }
+    writeAiCalls(proof.calls);
+    const readImage = hooks?.readImage ?? readFalImage;
+    bytes = await readImage(proof.url);
   }
-  writeAiCalls(proof.calls);
-  const readImage = hooks?.readImage ?? readFalImage;
-  const bytes = await readImage(proof.url);
-  if (!bytes || !claimed.order.proofPath) {
+  if (!bytes) {
     return { ok: false as const, status: 502 };
   }
-  const written = await store.writeBytes(claimed.order.proofPath, bytes);
+  const written = await store.writeBytes(current.order.proofPath, bytes);
   if (!written) {
     return { ok: false as const, status: 503 };
   }
-  return claimed;
+  return saveTransition(store, opened.orderId, nextRedo, nowMs);
 }
 
 export function sheetLink(env: Env, orderId: string, requestUrl?: string, nowMs = Date.now()): string | null {
@@ -184,13 +198,15 @@ export async function persistPrintedSheet(
     draftOpenedAt: existing?.order.draftOpenedAt ?? null,
     reviewedAt: existing?.order.reviewedAt ?? null,
     shippedAt: existing?.order.shippedAt ?? null,
-    proofPath: order.proofAttempts > 0 ? (existing?.order.proofPath ?? proofObjectPath(order.id)) : null,
+    proofPath: order.proofAttempts > 0 ? (existing?.order.proofPath ?? orderProofPath(order.id)) : null,
     sourcePath: options?.sourcePath ?? existing?.order.sourcePath ?? null,
     item: existing?.order.item ?? SHEET_OFFER.item,
     priceUsd: existing?.order.priceUsd ?? SHEET_OFFER.priceUsd,
     country: existing?.order.country ?? SHEET_OFFER.country,
     buyerEmail: options?.email ?? existing?.order.buyerEmail ?? null,
     ship: options?.ship ?? existing?.order.ship ?? null,
+    paypalOrderId: order.paypalOrderId ?? existing?.order.paypalOrderId ?? null,
+    paypalCaptureId: order.paypalCaptureId ?? existing?.order.paypalCaptureId ?? null,
     createdAt: order.createdAt,
     updatedAt: new Date(nowMs).toISOString(),
   };
@@ -249,6 +265,8 @@ export async function seedSheetOrder(input: {
       country: SHEET_OFFER.country,
       buyerEmail: PRINTED_TEST_INBOX,
       ship: null,
+      paypalOrderId: null,
+      paypalCaptureId: null,
       createdAt: new Date(nowMs).toISOString(),
       updatedAt: new Date(nowMs).toISOString(),
     };

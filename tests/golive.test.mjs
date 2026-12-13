@@ -129,7 +129,7 @@ test("a buyer token cannot review, and shipped waits for a recorded draft", asyn
       const body = JSON.parse(init.body);
       const fileUrl = body.items[0].files[0].url;
       assert.equal(body.confirm, false);
-      assert.match(fileUrl, /^https:\/\/www\.sheetly\.art\/api\/my-sheet\/.+\/proof$/);
+      assert.match(fileUrl, /^https:\/\/www\.sheetly\.art\/api\/my-sheet\/.+\/print$/);
       assert.equal(fileUrl.includes("vercel.app"), false);
       return new Response(JSON.stringify({ code: 200, result: { id: 1, status: "draft" } }), { status: 200 });
     },
@@ -152,6 +152,9 @@ test("a buyer token cannot review, and shipped waits for a recorded draft", asyn
   assert.equal(route.includes("proof-image"), false);
   const reviewSource = readFileSync(new URL("../lib/sheet-order/review.ts", import.meta.url), "utf8");
   assert.match(reviewSource, /createUnconfirmedDraft/);
+  const printRoute = readFileSync(new URL("../app/api/my-sheet/[token]/print/route.ts", import.meta.url), "utf8");
+  assert.match(printRoute, /buildPrintSheet/);
+  assert.equal(printRoute.includes("confirm"), false);
   const payload = printfulDraftPayload({
     orderId: "ptreview",
     address: { fullName: "Sheetly Test", line1: "1 Test Street", line2: "", city: "Austin", state: "TX", postalCode: "73301", country: "US" },

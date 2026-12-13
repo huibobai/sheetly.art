@@ -8,6 +8,7 @@ import { isPayPalOrderId, requestOrigin } from "@/lib/paypal";
 import { persistPrintedSheet } from "@/lib/sheet-order/actions";
 import { blobOrderStore } from "@/lib/sheet-order/blob-store";
 import { parseOrderSheetBody } from "@/lib/sheet-order/checkout";
+import { orderWasKept } from "@/lib/sheet-order/customer";
 import { orderSourcePath } from "@/lib/sheet-order/store";
 
 export const maxDuration = 30;
@@ -47,14 +48,9 @@ export async function POST(request: Request) {
   }
   const stored = { ...order, paypalOrderId: paypal.orderId };
   const existing = await loadPrintedOrders(env);
-  if (!existing) {
-    return json({ error: "PayPal did not open. Nothing was charged." }, 503);
-  }
-  const saved = await savePrintedOrders(upsertOrder(existing, stored), env);
-  if (!saved) {
-    return json({ error: "PayPal did not open. Nothing was charged." }, 503);
-  }
+  const cookieSaved = existing ? await savePrintedOrders(upsertOrder(existing, stored), env) : false;
   const store = blobOrderStore(env);
+  let storeSaved = false;
   if (store) {
     const image = decodeImage((raw as { image?: unknown }).image);
     let sourcePath: string | null = null;
@@ -65,7 +61,10 @@ export async function POST(request: Request) {
         sourcePath = null;
       }
     }
-    await persistPrintedSheet(store, stored, { email: parsed.email, ship: parsed.address, sourcePath });
+    storeSaved = await persistPrintedSheet(store, stored, { email: parsed.email, ship: parsed.address, sourcePath });
+  }
+  if (!orderWasKept({ cookie: cookieSaved, store: storeSaved })) {
+    return json({ error: "PayPal did not open. Nothing was charged." }, 503);
   }
   console.info("order-sheet saved", { orderId: stored.id, ok: true });
   return json({ orderId: stored.id, approveUrl: paypal.approveUrl }, 200);

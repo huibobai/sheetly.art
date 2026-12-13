@@ -139,7 +139,7 @@ export function draftProofFileUrl(env: Env, order: SheetOrder, nowMs = Date.now(
   if (!sheetToken) {
     return null;
   }
-  const url = new URL(`/api/my-sheet/${encodeURIComponent(sheetToken)}/proof`, DEFAULT_SITE_ORIGIN);
+  const url = new URL(`/api/my-sheet/${encodeURIComponent(sheetToken)}/print`, DEFAULT_SITE_ORIGIN);
   url.search = "";
   url.hash = "";
   if (url.origin !== DEFAULT_SITE_ORIGIN || !printfulCanFetchFile(url.toString())) {

@@ -5,6 +5,7 @@ import { createPrintedOrder, isPrintedLook, type PrintedOrder } from "@/lib/prin
 import { proofImageHref } from "@/lib/printed-test/proof-file";
 import { createPrintedPayPalOrder, printedPaypalCredentials } from "@/lib/printed-test/paypal";
 import { loadPrintedOrders, savePrintedOrders, upsertOrder } from "@/lib/printed-test/session";
+import { findPrintedOrder } from "@/lib/sheet-order/customer";
 import { isPayPalOrderId, requestOrigin } from "@/lib/paypal";
 
 export const maxDuration = 30;
@@ -30,7 +31,8 @@ export async function GET(request: Request) {
   }
   const orderId = new URL(request.url).searchParams.get("order") ?? "";
   const orders = await loadPrintedOrders();
-  const order = orders?.find((item) => item.id === orderId) ?? null;
+  const found = await findPrintedOrder(process.env, orderId, orders);
+  const order = found.order;
   if (!order) {
     return json({ error: "That order was not found." }, 404);
   }

@@ -2,6 +2,8 @@ import { connection } from "next/server";
 import { printedFlowEnabled } from "@/lib/printed-test/gate";
 import { putProofJpeg, readFalImage, readProofJpeg } from "@/lib/printed-test/proof-file";
 import { loadPrintedOrders } from "@/lib/printed-test/session";
+import { findPrintedOrder } from "@/lib/sheet-order/customer";
+import { orderProofPath } from "@/lib/sheet-order/store";
 
 export const maxDuration = 30;
 
@@ -12,13 +14,17 @@ export async function GET(request: Request) {
     return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
   }
   const orderId = new URL(request.url).searchParams.get("order") ?? "";
-  const orders = await loadPrintedOrders();
-  const order = orders?.find((item) => item.id === orderId) ?? null;
+  const env = process.env;
+  const orders = await loadPrintedOrders(env);
+  const found = await findPrintedOrder(env, orderId, orders);
+  const order = found.order;
   if (!order || order.proofAttempts < 1) {
     return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
   }
-  const env = process.env;
-  let bytes = await readProofJpeg(env, orderId);
+  let bytes = found.store ? await found.store.readBytes(orderProofPath(orderId)) : null;
+  if (!bytes) {
+    bytes = await readProofJpeg(env, orderId);
+  }
   if (!bytes && order.proofUrl) {
     bytes = await readFalImage(order.proofUrl);
     console.info("printed-test proof download", { orderId, ok: Boolean(bytes), bytes: bytes?.length ?? 0 });

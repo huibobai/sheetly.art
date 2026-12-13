@@ -11,6 +11,8 @@ import {
 } from "@/lib/paypal";
 import { paypalAccessToken, paypalGetOrder } from "@/lib/paypal-api";
 import { fulfillPackPurchase } from "@/lib/pack-purchase";
+import { blobOrderStore } from "@/lib/sheet-order/blob-store";
+import { settleStoredCapture } from "@/lib/sheet-order/customer";
 
 export const preferredRegion = "dub1";
 export const maxDuration = 30;
@@ -30,7 +32,7 @@ export async function POST(request: Request) {
 
   const creds = paypalCredentials(env);
   const store = openDownloadStore(env);
-  if (!creds || !store) {
+  if (!creds) {
     return Response.json({ error: "Payments aren't available right now." }, { status: 503 });
   }
 
@@ -65,8 +67,20 @@ export async function POST(request: Request) {
     return Response.json({ ok: true });
   }
 
-  const purchase = await store.getPurchase(notice.customId);
-  if (!purchase) {
+  const purchase = store ? await store.getPurchase(notice.customId) : null;
+  if (!store || !purchase) {
+    const orders = blobOrderStore(env);
+    if (!orders) {
+      return store ? Response.json({ ok: true }) : Response.json({ error: "Payments aren't available right now." }, { status: 503 });
+    }
+    const settled = await settleStoredCapture(orders, {
+      orderId: notice.customId,
+      paypalOrderId: notice.orderId,
+      captureId: notice.captureId,
+    });
+    if (settled === "failed") {
+      return Response.json({ error: "Payments aren't available right now." }, { status: 503 });
+    }
     return Response.json({ ok: true });
   }
   const fetched = await paypalGetOrder({
