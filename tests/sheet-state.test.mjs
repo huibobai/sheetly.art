@@ -35,6 +35,7 @@ test("sheet state round-trips and drops secrets and blob previews", () => {
         storedUrl: STORED,
         style: "cartoon",
         results: { cartoon: FAL },
+        resultKeys: { cartoon: "11111111-2222-3333-4444-555555555555/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.webp|cartoon|ab12cd34" },
       },
       {
         id: "local",
@@ -56,6 +57,10 @@ test("sheet state round-trips and drops secrets and blob previews", () => {
   assert.equal(loaded.value.photos.length, 1);
   assert.equal(loaded.value.photos[0].storedUrl, STORED);
   assert.equal(loaded.value.photos[0].results.cartoon, FAL);
+  assert.match(loaded.value.photos[0].resultKeys.cartoon, /\|cartoon\|ab12cd34$/);
+  const legacy = parseSheetState(JSON.stringify({ ...JSON.parse(serializeSheetState(loaded.value)), photos: [{ id: "photo-1", storedUrl: STORED, style: "cartoon", results: { cartoon: FAL } }] }));
+  assert.equal(legacy.ok, true);
+  assert.deepEqual(legacy.value.photos[0].resultKeys, {});
   assert.equal(JSON.stringify(loaded.value).includes("access_token"), false);
   assert.equal(JSON.stringify(loaded.value).includes("blob:"), false);
   clearSheetState(storage);
