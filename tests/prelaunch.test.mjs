@@ -5,9 +5,11 @@ import {
   ROBOTS_TAG,
   assertNotPrelaunch,
   isBlockedOrderPath,
+  isNoindexPath,
   isPrelaunch,
   layoutRobots,
-  prelaunchResponseHeaders,
+  noindexHeaderSources,
+  noindexResponseHeaders,
   publicPagePaths,
   robotsFile,
   robotsTxt,
@@ -58,22 +60,74 @@ test("assertNotPrelaunch throws only while pre-launch is on", () => {
   assert.doesNotThrow(() => assertNotPrelaunch({ NEXT_PUBLIC_PRELAUNCH_MODE: "false" }));
 });
 
-test("robots.txt disallows everything in pre-launch and allows with a sitemap after", () => {
-  assert.equal(robotsTxt(true, "https://sheetly.art"), "User-Agent: *\nDisallow: /\n");
-  assert.equal(robotsFile(true, "https://sheetly.art").sitemap, undefined);
-  assert.equal(
-    robotsTxt(false, "https://sheetly.art"),
-    "User-Agent: *\nAllow: /\n\nSitemap: https://sheetly.art/sitemap.xml\n",
-  );
-  assert.deepEqual(robotsFile(false, "https://sheetly.art"), {
-    rules: { userAgent: "*", allow: "/" },
-    sitemap: "https://sheetly.art/sitemap.xml",
+test("robots.txt always allows crawling, hides api and auth, and lists the sitemap", () => {
+  const origin = "https://www.sheetly.art";
+  const body = "User-Agent: *\nAllow: /\nDisallow: /api/\nDisallow: /auth/\n\nSitemap: https://www.sheetly.art/sitemap.xml\n";
+  assert.equal(robotsTxt(origin), body);
+  assert.deepEqual(robotsFile(origin), {
+    rules: { userAgent: "*", allow: "/", disallow: ["/api/", "/auth/"] },
+    sitemap: "https://www.sheetly.art/sitemap.xml",
   });
-  assert.deepEqual(layoutRobots(true), { index: false, follow: false });
-  assert.equal(layoutRobots(false), undefined);
-  assert.deepEqual(prelaunchResponseHeaders(true), [{ key: "X-Robots-Tag", value: ROBOTS_TAG }]);
-  assert.deepEqual(prelaunchResponseHeaders(false), []);
   assert.equal(ROBOTS_TAG, "noindex, nofollow");
+  assert.deepEqual(noindexResponseHeaders(), [{ key: "X-Robots-Tag", value: ROBOTS_TAG }]);
+});
+
+test("public pages are indexable and private paths stay noindex in every mode", () => {
+  for (const path of ["/", "/terms", "/privacy", "/copyright", "/contact", "/waitlist", "/ordering", "/pack"]) {
+    assert.equal(isNoindexPath(path), false, path);
+    assert.equal(layoutRobots(path), undefined, path);
+  }
+  for (const path of [
+    "/sheets",
+    "/sheets/1",
+    "/unsubscribe",
+    "/unsubscribe?e=a",
+    "/waitlist/confirm",
+    "/waitlist/confirm?e=a&t=b",
+    "/auth",
+    "/auth/callback",
+    "/api",
+    "/api/",
+    "/api/generate",
+    "/api/waitlist",
+    "/printed-test",
+    "/printed-test/proof",
+    "/my-sheet",
+    "/my-sheet/abc",
+    "/pack/return",
+    "/order",
+    "/orders/1",
+    "/checkout",
+    "/buy",
+    "/cart",
+    "/pay",
+    "/payment",
+    "/payments",
+    "/api/checkout",
+    "/api/orders/abc",
+  ]) {
+    assert.equal(isNoindexPath(path), true, path);
+    assert.deepEqual(layoutRobots(path.split("?")[0] ?? path), { index: false, follow: false }, path);
+  }
+  const sources = noindexHeaderSources();
+  assert.equal(sources.includes("/"), false);
+  assert.equal(sources.includes("/:path*"), false);
+  assert.equal(sources.includes("/waitlist"), false);
+  assert.equal(sources.includes("/waitlist/:path*"), false);
+  for (const source of [
+    "/api/:path*",
+    "/auth/:path*",
+    "/sheets/:path*",
+    "/unsubscribe/:path*",
+    "/waitlist/confirm/:path*",
+    "/printed-test/:path*",
+    "/my-sheet/:path*",
+    "/pack/return/:path*",
+    "/order/:path*",
+    "/checkout/:path*",
+  ]) {
+    assert.equal(sources.includes(source), true, source);
+  }
 });
 
 test("sitemap lists home plus only the public pages that exist", () => {
@@ -92,11 +146,13 @@ test("sitemap lists home plus only the public pages that exist", () => {
   ]);
 });
 
-test("site origin prefers an explicit URL, then the production host", () => {
-  assert.equal(siteOrigin({}), "https://sheetly.art");
+test("site origin prefers an explicit URL, then the production host, and uses www for sheetly.art", () => {
+  assert.equal(siteOrigin({}), "https://www.sheetly.art");
   assert.equal(siteOrigin({ NEXT_PUBLIC_SITE_URL: "https://preview.example.com/path" }), "https://preview.example.com");
+  assert.equal(siteOrigin({ NEXT_PUBLIC_SITE_URL: "https://sheetly.art/path" }), "https://www.sheetly.art");
   assert.equal(siteOrigin({ SITE_URL: "http://localhost:3000" }), "http://localhost:3000");
-  assert.equal(siteOrigin({ VERCEL_PROJECT_PRODUCTION_URL: "sheetly.art" }), "https://sheetly.art");
+  assert.equal(siteOrigin({ VERCEL_PROJECT_PRODUCTION_URL: "sheetly.art" }), "https://www.sheetly.art");
+  assert.equal(siteOrigin({ VERCEL_PROJECT_PRODUCTION_URL: "www.sheetly.art" }), "https://www.sheetly.art");
   assert.equal(siteOrigin({ VERCEL_URL: "sheetly-git-preview.vercel.app" }), "https://sheetly-git-preview.vercel.app");
   assert.equal(
     siteOrigin({ NEXT_PUBLIC_SITE_URL: "not a url", VERCEL_URL: "preview.example.com" }),

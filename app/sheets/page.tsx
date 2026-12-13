@@ -1,6 +1,12 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { SheetsList } from "@/components/SheetsList";
+import { NOINDEX_ROBOTS } from "@/lib/launch";
 import { siteCopy } from "@/lib/site-copy";
+
+export const metadata: Metadata = {
+  robots: NOINDEX_ROBOTS,
+};
 
 export default function SheetsPage() {
   return (

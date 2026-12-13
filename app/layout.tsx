@@ -8,7 +8,7 @@ import { ExitPopup } from "@/components/ExitPopup";
 import { Header } from "@/components/Header";
 import { PrelaunchBanner } from "@/components/PrelaunchBanner";
 import { SiteFooter } from "@/components/SiteFooter";
-import { isPrelaunch, layoutRobots } from "@/lib/launch";
+import { siteOrigin } from "@/lib/launch";
 import { siteCopy } from "@/lib/site-copy";
 import { isPopupEnabled } from "@/lib/popup";
 import "./globals.css";
@@ -24,17 +24,17 @@ const display = Fredoka({
   weight: "700",
 });
 
-const prelaunch = isPrelaunch();
-
 async function PopupGate() {
   await connection();
   return <ExitPopup enabled={isPopupEnabled(process.env)} />;
 }
 
 export const metadata: Metadata = {
+  metadataBase: new URL(siteOrigin()),
+  // "./" resolves against the current page, so each URL canonicals to itself on metadataBase.
+  alternates: { canonical: "./" },
   title: "sheetly.art · Turn any photo into a sticker sheet",
   description: siteCopy().metaDescription,
-  ...(prelaunch ? { robots: layoutRobots(true) } : {}),
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
