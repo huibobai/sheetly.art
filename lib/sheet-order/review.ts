@@ -1,8 +1,10 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Env } from "@/lib/download-secret";
+import { DEFAULT_SITE_ORIGIN } from "@/lib/launch";
 import { createUnconfirmedDraft, printfulDraftPayload } from "@/lib/printed-test/printful";
 import { nextShipped, type SheetOrder } from "@/lib/sheet-order/record";
 import type { OrderStore } from "@/lib/sheet-order/store";
+import { mintSheetToken } from "@/lib/sheet-order/token";
 
 export const REVIEW_PURPOSE = "sheet-review-v1";
 
@@ -125,11 +127,32 @@ export async function recordReviewDraft(store: OrderStore, orderId: string, nowM
   return { ok: true as const, status: 200, changed: true, order: next };
 }
 
+/**
+ * Signed proof URL on the public site. The request body is never used.
+ * www.sheetly.art does not serve this path until this branch is live, and the preview blob is not on production.
+ */
+export function draftProofFileUrl(env: Env, order: SheetOrder, nowMs = Date.now()): string | null {
+  if (!order.proofPath) {
+    return null;
+  }
+  const sheetToken = mintSheetToken(env, order.id, order.linkGeneration, nowMs);
+  if (!sheetToken) {
+    return null;
+  }
+  const url = new URL(`/api/my-sheet/${encodeURIComponent(sheetToken)}/proof`, DEFAULT_SITE_ORIGIN);
+  url.search = "";
+  url.hash = "";
+  if (url.origin !== DEFAULT_SITE_ORIGIN || !printfulCanFetchFile(url.toString())) {
+    return null;
+  }
+  return url.toString();
+}
+
 /** Creates the unconfirmed draft, then records the time. Shipped stays closed until that record exists. */
 export async function openReviewDraft(input: {
   store: OrderStore;
   orderId: string;
-  fileUrl: string;
+  env: Env;
   token?: string;
   fetchImpl?: typeof fetch;
   nowMs?: number;
@@ -142,9 +165,15 @@ export async function openReviewDraft(input: {
   if (current.order.draftOpenedAt) {
     return { ok: true as const, status: 200, changed: false, confirm: false as const, order: current.order };
   }
+  const proofPath = current.order.proofPath;
+  const proofBytes = proofPath ? await input.store.readBytes(proofPath) : null;
+  const fileUrl = proofBytes && proofBytes.length > 0 ? draftProofFileUrl(input.env, current.order, nowMs) : null;
+  if (!fileUrl) {
+    return { ok: false as const, status: 400, changed: false, confirm: false as const };
+  }
   const draft = await reviewDraft({
     order: current.order,
-    fileUrl: input.fileUrl,
+    fileUrl,
     token: input.token,
     fetchImpl: input.fetchImpl,
   });

@@ -104,41 +104,33 @@ test("a buyer token cannot review, and shipped waits for a recorded draft", asyn
   );
   const tooSoon = await reviewShip(store, orderId, now);
   assert.equal(tooSoon.ok, false);
-  const missingToken = await openReviewDraft({
-    store,
-    orderId,
-    fileUrl: "https://example.invalid/sheet.png",
-    token: "",
-    nowMs: now,
-    fetchImpl: async () => {
-      throw new Error("should not send");
-    },
-  });
-  assert.equal(missingToken.ok, false);
+  const refuse = async () => {
+    throw new Error("should not send");
+  };
+  const missingFile = await openReviewDraft({ store, orderId, env: secret, token: "printful-test", nowMs: now, fetchImpl: refuse });
+  assert.equal(missingFile.ok, false);
   assert.equal((await store.get(orderId))?.order.draftOpenedAt, null);
-  const previewFile = await openReviewDraft({
-    store,
-    orderId,
-    fileUrl: "https://sheetly-art-git-feat-printed-only-test-brain-stock.vercel.app/api/printed-test/proof-image?order=x",
-    token: "printful-test",
-    nowMs: now,
-    fetchImpl: async () => {
-      throw new Error("should not send");
-    },
-  });
-  assert.equal(previewFile.ok, false);
+  await store.writeBytes("sheet-orders/proof.jpg", Buffer.from("proof-bytes"));
+  const missingSecret = await openReviewDraft({ store, orderId, env: {}, token: "printful-test", nowMs: now, fetchImpl: refuse });
+  assert.equal(missingSecret.ok, false);
+  assert.equal((await store.get(orderId))?.order.draftOpenedAt, null);
+  const missingToken = await openReviewDraft({ store, orderId, env: secret, token: "", nowMs: now, fetchImpl: refuse });
+  assert.equal(missingToken.ok, false);
   assert.equal((await store.get(orderId))?.order.draftOpenedAt, null);
   const urls = [];
   const draft = await openReviewDraft({
     store,
     orderId,
-    fileUrl: "https://example.invalid/sheet.png",
+    env: secret,
     token: "printful-test",
     nowMs: now,
     fetchImpl: async (url, init) => {
       urls.push(String(url));
       const body = JSON.parse(init.body);
+      const fileUrl = body.items[0].files[0].url;
       assert.equal(body.confirm, false);
+      assert.match(fileUrl, /^https:\/\/www\.sheetly\.art\/api\/my-sheet\/.+\/proof$/);
+      assert.equal(fileUrl.includes("vercel.app"), false);
       return new Response(JSON.stringify({ code: 200, result: { id: 1, status: "draft" } }), { status: 200 });
     },
   });
