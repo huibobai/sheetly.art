@@ -2,7 +2,7 @@ import { connection } from "next/server";
 import { sendSheetActionMails } from "@/lib/printed-test/email";
 import { printedFlowEnabled } from "@/lib/printed-test/gate";
 import { blobOrderStore } from "@/lib/sheet-order/blob-store";
-import { openReviewDraft, readReviewToken, reviewShip } from "@/lib/sheet-order/review";
+import { openReviewDraft, printfulCanFetchFile, readReviewToken, reviewShip } from "@/lib/sheet-order/review";
 
 export const maxDuration = 30;
 
@@ -49,16 +49,10 @@ export async function POST(request: Request) {
     return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
   }
   if (action === "draft") {
-    if (!fileUrl.startsWith("https://")) {
-      const origin = new URL(request.url).origin;
-      fileUrl = origin.startsWith("https://")
-        ? `${origin}/api/printed-test/proof-image?order=${encodeURIComponent(opened.orderId)}`
-        : "";
-    }
     const draft = await openReviewDraft({
       store,
       orderId: opened.orderId,
-      fileUrl,
+      fileUrl: printfulCanFetchFile(fileUrl) ? fileUrl : "",
       token: process.env.PRINTFUL_API_TOKEN,
     });
     if (!draft.ok) {

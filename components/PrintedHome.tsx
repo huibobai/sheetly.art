@@ -79,7 +79,7 @@ export function PrintedHome({ searchParams }: { searchParams: HomeSearch }) {
               <span className="num">2</span>
               <div className="home-step-pic">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src="/styles/photo.webp" alt="" />
+                <img src="/styles/cartoon.webp" alt="Cartoon look" />
               </div>
               <h3>Pick a look</h3>
               <p>Nine looks. One of them keeps the photo as it is.</p>
@@ -95,6 +95,10 @@ export function PrintedHome({ searchParams }: { searchParams: HomeSearch }) {
             </li>
             <li>
               <span className="num">4</span>
+              <div className="home-step-pic">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img className="home-step-sheet" src={FINISHED_SHEET} alt="The printed A5 sheet" />
+              </div>
               <p className="home-step-price">$19.99</p>
               <h3>Order the A5 sheet</h3>
               <p>We print it and ship it in the US. Shipping is free. A person checks the sheet before it prints.</p>

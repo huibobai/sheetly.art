@@ -58,14 +58,33 @@ export function readReviewToken(token: string, env: Env, nowMs = Date.now()): { 
   }
 }
 
-/** Draft only. confirm stays false, and this never calls a confirm endpoint. */
+/** A file Printful's servers can GET. Preview hosts sit behind Vercel sign-in, so they are refused. */
+export function printfulCanFetchFile(fileUrl: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(fileUrl);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "https:") {
+    return false;
+  }
+  const host = url.hostname.toLowerCase();
+  if (host === "localhost" || host.endsWith(".localhost") || host === "vercel.app" || host.endsWith(".vercel.app")) {
+    return false;
+  }
+  return true;
+}
+
+/** Draft only. confirm stays false, and this never calls a confirm endpoint. A missing token does not count as a draft. */
 export async function reviewDraft(input: {
   order: SheetOrder;
   fileUrl: string;
   token?: string;
   fetchImpl?: typeof fetch;
 }): Promise<{ ok: boolean; confirm: false }> {
-  if (input.order.status !== "in_review" || !input.order.ship || !input.fileUrl.startsWith("https://")) {
+  const token = input.token?.trim() ?? "";
+  if (input.order.status !== "in_review" || !input.order.ship || !token || !printfulCanFetchFile(input.fileUrl)) {
     return { ok: false, confirm: false };
   }
   const payload = printfulDraftPayload({
@@ -76,11 +95,8 @@ export async function reviewDraft(input: {
   if (payload.confirm !== false) {
     return { ok: false, confirm: false };
   }
-  const draft = await createUnconfirmedDraft({ token: input.token, payload, fetchImpl: input.fetchImpl });
-  if (input.token && !draft.id && draft.httpStatus === 0) {
-    return { ok: false, confirm: false };
-  }
-  if (input.token && draft.status !== "draft") {
+  const draft = await createUnconfirmedDraft({ token, payload, fetchImpl: input.fetchImpl });
+  if (!draft.id || draft.status !== "draft") {
     return { ok: false, confirm: false };
   }
   return { ok: true, confirm: false };

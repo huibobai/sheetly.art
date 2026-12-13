@@ -104,6 +104,30 @@ test("a buyer token cannot review, and shipped waits for a recorded draft", asyn
   );
   const tooSoon = await reviewShip(store, orderId, now);
   assert.equal(tooSoon.ok, false);
+  const missingToken = await openReviewDraft({
+    store,
+    orderId,
+    fileUrl: "https://example.invalid/sheet.png",
+    token: "",
+    nowMs: now,
+    fetchImpl: async () => {
+      throw new Error("should not send");
+    },
+  });
+  assert.equal(missingToken.ok, false);
+  assert.equal((await store.get(orderId))?.order.draftOpenedAt, null);
+  const previewFile = await openReviewDraft({
+    store,
+    orderId,
+    fileUrl: "https://sheetly-art-git-feat-printed-only-test-brain-stock.vercel.app/api/printed-test/proof-image?order=x",
+    token: "printful-test",
+    nowMs: now,
+    fetchImpl: async () => {
+      throw new Error("should not send");
+    },
+  });
+  assert.equal(previewFile.ok, false);
+  assert.equal((await store.get(orderId))?.order.draftOpenedAt, null);
   const urls = [];
   const draft = await openReviewDraft({
     store,
@@ -133,6 +157,7 @@ test("a buyer token cannot review, and shipped waits for a recorded draft", asyn
   assert.equal(route.includes("/confirm"), false);
   assert.match(route, /openReviewDraft/);
   assert.match(route, /PRINTFUL_API_TOKEN/);
+  assert.equal(route.includes("proof-image"), false);
   const reviewSource = readFileSync(new URL("../lib/sheet-order/review.ts", import.meta.url), "utf8");
   assert.match(reviewSource, /createUnconfirmedDraft/);
   const payload = printfulDraftPayload({
@@ -215,6 +240,9 @@ test("shipping and refund copy stays inside the legal rules", () => {
   assert.match(seed, /printedTestEnabled/);
   assert.equal(seed.includes("printedFlowEnabled"), false);
   const home = readFileSync(new URL("../components/PrintedHome.tsx", import.meta.url), "utf8");
+  assert.match(home, /src="\/styles\/cartoon\.webp"/);
+  assert.match(home, /Order the A5 sheet/);
+  assert.match(home, /FINISHED_SHEET/);
   assert.match(home, /Free shipping in the US/);
   assert.match(home, /\$19\.99/);
   assert.equal(/print at home|sandbox|Stickaboo/i.test(home), false);
