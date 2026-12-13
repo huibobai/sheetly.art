@@ -1528,6 +1528,21 @@ button.btn.btn-wrap {
   width: 100%;
 }
 
+.home-editor-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px;
+}
+
+.home-editor-preview img {
+  height: 92%;
+  width: auto;
+  max-width: 46%;
+  object-fit: contain;
+}
+
 .home-intro {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

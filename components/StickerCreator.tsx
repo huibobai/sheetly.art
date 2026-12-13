@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useAuth } from "@/components/AuthProvider";
 import { DemoSheet } from "@/components/DemoSheet";
 import { MakingProgress } from "@/components/MakingProgress";
@@ -96,14 +96,14 @@ function savedDisplayUrl(photo: SheetPhoto) {
   return photo.previewUrl;
 }
 
-function lookChoices(photoUrl: string | null) {
+function lookChoices(photoUrl: string | null, samples?: { person: string; pet: string }) {
   return [
-    ...STICKER_STYLES.map((id) => ({
+    ...STICKER_STYLES.map((id, index) => ({
       id,
       name: STYLE_LABELS[id],
-      image: `/styles/${id}.webp`,
+      image: samples ? (index % 2 === 0 ? samples.person : samples.pet) : `/styles/${id}.webp`,
     })),
-    { id: "photo", name: "Original", image: photoUrl ?? "/styles/original.svg" },
+    { id: "photo", name: "Original", image: photoUrl ?? samples?.pet ?? "/styles/original.svg" },
   ];
 }
 
@@ -112,6 +112,7 @@ function StyleChoices({
   onChange,
   label,
   photoUrl,
+  samples,
   disabled = false,
   rightsConfirmed,
   hintId,
@@ -120,11 +121,12 @@ function StyleChoices({
   onChange: (value: string) => void;
   label: string;
   photoUrl?: string | null;
+  samples?: { person: string; pet: string };
   disabled?: boolean;
   rightsConfirmed: boolean;
   hintId: string;
 }) {
-  const options = lookChoices(photoUrl ?? null);
+  const options = lookChoices(photoUrl ?? null, samples);
 
   return (
     <fieldset
@@ -178,10 +180,14 @@ export function StickerCreator({
   initialSheetId,
   packNote = null,
   printed = false,
+  demoPreview = null,
+  samplePhotos,
 }: {
   initialSheetId: string | null;
   packNote?: string | null;
   printed?: boolean;
+  demoPreview?: ReactNode;
+  samplePhotos?: { person: string; pet: string };
 }) {
   const { user, loading, ensureAnonymousSession } = useAuth();
   const [photos, setPhotos] = useState<SheetPhoto[]>([]);
@@ -765,7 +771,7 @@ export function StickerCreator({
   const firstStyled = first?.style ? first.results[first.style] : null;
   const stylingCount = finishing ? photos.filter((photo) => photo.style && !photo.results[photo.style]).length : 0;
 
-  const demoOptions = lookChoices(null);
+  const demoOptions = lookChoices(null, samplePhotos);
 
   return (
     <div className="stack-lg">
@@ -801,7 +807,7 @@ export function StickerCreator({
               onPhotoFailed={failPhoto}
               onLimit={() => setPhotoNote(PHOTO_LIMIT_MESSAGE)}
             >
-              <DemoSheet />
+              {demoPreview ?? <DemoSheet />}
             </PhotoUpload>
           ) : (
             <div className="demo-sheet photo-sheet" data-look={selected?.style ?? "photo"}>
@@ -842,6 +848,7 @@ export function StickerCreator({
             label={`Style for photo ${selectedIndex + 1}`}
             value={selected.style ?? "photo"}
             photoUrl={displaySrc(selected.previewUrl)}
+            samples={samplePhotos}
             disabled={finishing}
             rightsConfirmed={rightsConfirmed}
             hintId={rightsHintId}

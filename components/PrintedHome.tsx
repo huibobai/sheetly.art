@@ -77,7 +77,9 @@ export function PrintedHome({ searchParams }: { searchParams: HomeSearch }) {
               <span className="num">2</span>
               <div className="home-step-pic">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src="/styles/cartoon.webp" alt="Cartoon look" />
+                <img src={PERSON} alt="" />
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={PET} alt="" />
               </div>
               <h3>Pick a look</h3>
               <p>Nine looks. One keeps the photo. The AI proof is made after you pay. One redo is free.</p>
@@ -92,6 +94,19 @@ export function PrintedHome({ searchParams }: { searchParams: HomeSearch }) {
               <p>$19.99. Free shipping in the US. The preview here is free. A person checks the sheet before it prints.</p>
             </li>
           </ol>
+        </div>
+      </section>
+
+      <section className="home-editor">
+        <div className="container stage-grid">
+          <Suspense fallback={<p className="muted">Getting the scissors out…</p>}>
+            <HomeEditor searchParams={searchParams} />
+          </Suspense>
+        </div>
+      </section>
+
+      <section className="band">
+        <div className="container stack-lg">
           <ul className="home-points">
             <li>Several photos on one sheet</li>
             <li>Nine looks, including keeping the photo</li>
@@ -105,25 +120,17 @@ export function PrintedHome({ searchParams }: { searchParams: HomeSearch }) {
           <ul className="home-looks">
             <li>
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/styles/photo.webp" alt="" />
+              <img src={PET} alt="" />
               <span>Original</span>
             </li>
-            {STICKER_STYLES.map((id) => (
+            {STICKER_STYLES.map((id, index) => (
               <li key={id}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={`/styles/${id}.webp`} alt="" />
+                <img src={index % 2 === 0 ? PERSON : PET} alt="" />
                 <span>{STYLE_LABELS[id]}</span>
               </li>
             ))}
           </ul>
-        </div>
-      </section>
-
-      <section className="home-editor">
-        <div className="container stage-grid">
-          <Suspense fallback={<p className="muted">Getting the scissors out…</p>}>
-            <HomeEditor searchParams={searchParams} />
-          </Suspense>
         </div>
       </section>
     </>
@@ -139,6 +146,15 @@ async function HomeEditor({ searchParams }: { searchParams: HomeSearch }) {
       initialSheetId={sheetId}
       packNote={packNoteFromQuery(params.pack)}
       printed={printedFlowEnabled()}
+      samplePhotos={{ person: PERSON, pet: PET }}
+      demoPreview={
+        <div className="demo-sheet home-editor-preview">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={FINISHED_SHEET} alt="" />
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={PET_SHEET} alt="" />
+        </div>
+      }
     />
   );
 }
