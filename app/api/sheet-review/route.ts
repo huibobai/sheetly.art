@@ -2,7 +2,7 @@ import { connection } from "next/server";
 import { sendSheetActionMails } from "@/lib/printed-test/email";
 import { printedFlowEnabled } from "@/lib/printed-test/gate";
 import { blobOrderStore } from "@/lib/sheet-order/blob-store";
-import { readReviewToken, reviewDraft, reviewShip } from "@/lib/sheet-order/review";
+import { readReviewToken, recordReviewDraft, reviewShip } from "@/lib/sheet-order/review";
 
 export const maxDuration = 30;
 
@@ -18,12 +18,20 @@ export async function POST(request: Request) {
   }
   let token = "";
   let action = "";
-  let fileUrl = "";
+  const type = request.headers.get("content-type") ?? "";
+  const form = !type.includes("application/json");
   try {
-    const body = (await request.json()) as { token?: unknown; action?: unknown; fileUrl?: unknown };
-    token = typeof body.token === "string" ? body.token : "";
-    action = typeof body.action === "string" ? body.action : "";
-    fileUrl = typeof body.fileUrl === "string" ? body.fileUrl : "";
+    if (form) {
+      const body = await request.formData();
+      const tokenValue = body.get("token");
+      const actionValue = body.get("action");
+      token = typeof tokenValue === "string" ? tokenValue : "";
+      action = typeof actionValue === "string" ? actionValue : "";
+    } else {
+      const body = (await request.json()) as { token?: unknown; action?: unknown };
+      token = typeof body.token === "string" ? body.token : "";
+      action = typeof body.action === "string" ? body.action : "";
+    }
   } catch {
     return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
   }
@@ -37,15 +45,17 @@ export async function POST(request: Request) {
     return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
   }
   if (action === "draft") {
-    const draft = await reviewDraft({
-      order: stored.order,
-      fileUrl,
-      token: process.env.PRINTFUL_API_TOKEN,
-    });
-    if (!draft.ok || draft.confirm !== false) {
-      return json({ error: "That draft was not opened." }, 400);
+    const draft = await recordReviewDraft(store, opened.orderId);
+    if (!draft.ok) {
+      return json({ error: "That draft was not opened." }, draft.status);
     }
-    return json({ ok: true, confirm: false }, 200);
+    if (form) {
+      return new Response(null, {
+        status: 303,
+        headers: { location: `/sheet-review/${encodeURIComponent(token)}`, "cache-control": "private, no-store" },
+      });
+    }
+    return json({ ok: true, confirm: false, changed: draft.changed }, 200);
   }
   if (action === "shipped") {
     const shipped = await reviewShip(store, opened.orderId);
@@ -60,6 +70,12 @@ export async function POST(request: Request) {
     }
     if (!shipped.ok) {
       return json({ error: "That order could not be marked shipped." }, shipped.status);
+    }
+    if (form) {
+      return new Response(null, {
+        status: 303,
+        headers: { location: `/sheet-review/${encodeURIComponent(token)}`, "cache-control": "private, no-store" },
+      });
     }
     return json({ ok: true, status: shipped.order.status, changed: shipped.changed }, 200);
   }

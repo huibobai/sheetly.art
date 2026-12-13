@@ -18,7 +18,7 @@ export default async function OrderSheetReturnPage() {
   }
   return (
     <Suspense fallback={null}>
-      <PrintedReturn />
+      <PrintedReturn customer />
     </Suspense>
   );
 }

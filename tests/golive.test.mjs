@@ -8,9 +8,11 @@ import { printedPaypalCredentials } from "../lib/printed-test/paypal.ts";
 import { PAYPAL_LIVE_API } from "../lib/paypal.ts";
 import { createUnconfirmedDraft, printfulDraftPayload } from "../lib/printed-test/printful.ts";
 import { parseSheetOrder } from "../lib/sheet-order/record.ts";
-import { mintReviewToken, readReviewToken, reviewDraft } from "../lib/sheet-order/review.ts";
+import { memoryOrderStore } from "../lib/sheet-order/memory-store.ts";
+import { mintReviewToken, readReviewToken, recordReviewDraft, reviewShip } from "../lib/sheet-order/review.ts";
 import { mintSheetToken } from "../lib/sheet-order/token.ts";
 import { parseOrderSheetBody } from "../lib/sheet-order/checkout.ts";
+import { printedMessage } from "../lib/printed-test/email.ts";
 import { siteCopy } from "../lib/site-copy.ts";
 
 const secret = { DOWNLOAD_SIGNING_SECRET: "test-secret" };
@@ -71,21 +73,24 @@ test("the customer checkout path is not a blocked checkout url", () => {
   assert.equal(parseOrderSheetBody({ email: "nope", look: "cartoon", address: {} }), null);
 });
 
-test("a buyer token cannot review, and a draft never confirms", async () => {
+test("a buyer token cannot review, and shipped waits for a recorded draft", async () => {
   const buyer = mintSheetToken(secret, orderId, 1, now);
   assert.equal(readReviewToken(buyer, secret, now), null);
   const review = mintReviewToken(secret, orderId, now);
   assert.equal(readReviewToken(review, secret, now)?.orderId, orderId);
-  const urls = [];
-  const draft = await reviewDraft({
-    order: {
+  const store = memoryOrderStore();
+  await store.put(
+    {
       id: orderId,
       status: "in_review",
       look: "cartoon",
       linkGeneration: 1,
       proofAttempts: 1,
       redoUsed: false,
-      approvedAt: null,
+      approvedAt: "2026-12-07T00:00:00.000Z",
+      draftOpenedAt: null,
+      reviewedAt: null,
+      shippedAt: null,
       proofPath: "sheet-orders/proof.jpg",
       sourcePath: "sheet-orders/source.jpg",
       item: "A5 sticker sheet",
@@ -96,31 +101,36 @@ test("a buyer token cannot review, and a draft never confirms", async () => {
       createdAt: "2026-12-07T00:00:00.000Z",
       updatedAt: "2026-12-07T00:00:00.000Z",
     },
-    fileUrl: "https://example.invalid/sheet.png",
-    token: "printful-test",
-    fetchImpl: async (url, init) => {
-      urls.push(String(url));
-      const body = JSON.parse(init.body);
-      assert.equal(body.confirm, false);
-      return new Response(JSON.stringify({ code: 200, result: { id: 1, status: "draft" } }), { status: 200 });
-    },
-  });
+    null,
+  );
+  const tooSoon = await reviewShip(store, orderId, now);
+  assert.equal(tooSoon.ok, false);
+  const draft = await recordReviewDraft(store, orderId, now);
   assert.equal(draft.ok, true);
-  assert.equal(draft.confirm, false);
-  assert.equal(urls.some((url) => url.includes("/confirm")), false);
-  assert.deepEqual(sheetActionMailKinds("shipped"), ["shipped"]);
-  const empty = await createUnconfirmedDraft({
+  assert.ok(draft.order.draftOpenedAt);
+  assert.ok(draft.order.reviewedAt);
+  const shipped = await reviewShip(store, orderId, now);
+  assert.equal(shipped.ok, true);
+  assert.equal(shipped.order.status, "shipped");
+  assert.ok(shipped.order.shippedAt);
+  const route = readFileSync(new URL("../app/api/sheet-review/route.ts", import.meta.url), "utf8");
+  assert.equal(route.includes("printful.com"), false);
+  assert.equal(route.includes("PRINTFUL_API_TOKEN"), false);
+  assert.equal(route.includes("createUnconfirmedDraft"), false);
+  const payload = printfulDraftPayload({
+    orderId: "ptreview",
+    address: { fullName: "Sheetly Test", line1: "1 Test Street", line2: "", city: "Austin", state: "TX", postalCode: "73301", country: "US" },
+    fileUrl: "https://example.invalid/sheet.png",
+  });
+  assert.equal(payload.confirm, false);
+  const dry = await createUnconfirmedDraft({
     token: "",
-    payload: printfulDraftPayload({
-      orderId: "ptreview",
-      address: { fullName: "Sheetly Test", line1: "1 Test Street", line2: "", city: "Austin", state: "TX", postalCode: "73301", country: "US" },
-      fileUrl: "https://example.invalid/sheet.png",
-    }),
+    payload,
     fetchImpl: async () => {
       throw new Error("should not send");
     },
   });
-  assert.equal(empty.httpStatus, 0);
+  assert.equal(dry.httpStatus, 0);
 });
 
 test("shipping and refund copy stays inside the legal rules", () => {
@@ -143,4 +153,23 @@ test("shipping and refund copy stays inside the legal rules", () => {
   assert.equal(on.termsWhat.includes("$3.99"), false);
   assert.match(off.termsWhat, /\$3\.99/);
   assert.equal(terms.includes("\u2014"), false);
+  const checkout = readFileSync(new URL("../components/PrintedTestFlow.tsx", import.meta.url), "utf8");
+  assert.match(checkout, /href=\{customer \? "\/privacy" : "\/printed-test\/privacy"\}/);
+  assert.match(checkout, /After your payment is confirmed/);
+  assert.match(checkout, /order-sheet-links/);
+  const back = readFileSync(new URL("../components/PrintedReturn.tsx", import.meta.url), "utf8");
+  assert.match(back, /customer \? "\/order-sheet" : "\/printed-test"/);
+  assert.match(back, /customer \? "Confirm payment" : "Confirm sandbox payment"/);
+  const previewMail = printedMessage("paid", orderId, { SHEETLY_PRINTED_TEST: "1", VERCEL_ENV: "preview", DOWNLOAD_SIGNING_SECRET: "test-secret" });
+  assert.match(previewMail.subject, /Sheetly test:/);
+  assert.equal(previewMail.to, "delivered@resend.dev");
+  const launchMail = printedMessage("paid", orderId, {
+    VERCEL_ENV: "production",
+    SHEETLY_PRINTED_LAUNCH: "1",
+    DOWNLOAD_SIGNING_SECRET: "test-secret",
+    NEXT_PUBLIC_SITE_URL: "https://www.sheetly.art",
+  }, undefined, now, "person@example.com");
+  assert.equal(/test|sandbox/i.test(launchMail.subject), false);
+  assert.equal(/test|sandbox/i.test(launchMail.text), false);
+  assert.equal(launchMail.to, "person@example.com");
 });

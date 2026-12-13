@@ -101,7 +101,11 @@ export function PrintedTestFlow({ customer = false }: { customer?: boolean }) {
       </p>
       <ul>
         <li>Picking a look here does not call the model.</li>
-        <li>After a confirmed sandbox payment you can approve the proof, or use one free redo, then approve.</li>
+        <li>
+          {customer
+            ? "After your payment is confirmed you can approve the proof, or use one free redo, then approve."
+            : "After a confirmed sandbox payment you can approve the proof, or use one free redo, then approve."}
+        </li>
         <li>A person reviews the sheet. It is not sent to print on its own.</li>
       </ul>
       <form onSubmit={onSubmit}>
@@ -175,10 +179,10 @@ export function PrintedTestFlow({ customer = false }: { customer?: boolean }) {
           <p role="status">{note}</p>
         ) : null}
       </form>
-      <p>
+      <p className={customer ? "order-sheet-links" : undefined}>
         <Link href={customer ? "/terms" : "/printed-test/terms"}>{customer ? "Terms" : "Draft terms"}</Link>
         {" · "}
-        <Link href="/printed-test/privacy">Privacy</Link>
+        <Link href={customer ? "/privacy" : "/printed-test/privacy"}>Privacy</Link>
         {" · "}
         <Link href={customer ? "/refunds" : "/printed-test/refund"}>Refund</Link>
         {" · "}

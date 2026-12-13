@@ -15,6 +15,7 @@ create table if not exists public.sheet_orders (
   redo_used boolean not null default false,
   approved_at timestamptz,
   reviewed_at timestamptz,
+  draft_opened_at timestamptz,
   shipped_at timestamptz,
   email text,
   ship_name text,

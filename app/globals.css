@@ -1502,6 +1502,10 @@ button.btn.btn-wrap {
   text-align: center;
 }
 
+.order-sheet-links {
+  margin-top: 3rem;
+}
+
 .printed-test label {
   display: grid;
   gap: 0.35rem;

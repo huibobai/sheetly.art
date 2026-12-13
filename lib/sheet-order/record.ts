@@ -10,6 +10,9 @@ export type SheetOrder = {
   proofAttempts: number;
   redoUsed: boolean;
   approvedAt: string | null;
+  draftOpenedAt: string | null;
+  reviewedAt: string | null;
+  shippedAt: string | null;
   proofPath: string | null;
   sourcePath: string | null;
   item: string;
@@ -65,6 +68,9 @@ export function parseSheetOrder(raw: unknown): SheetOrder | null {
     proofAttempts: row.proofAttempts as number,
     redoUsed: row.redoUsed,
     approvedAt: row.approvedAt ?? null,
+    draftOpenedAt: parseTime(row.draftOpenedAt),
+    reviewedAt: parseTime(row.reviewedAt),
+    shippedAt: parseTime(row.shippedAt),
     proofPath: pathOrNull(row.proofPath),
     sourcePath: pathOrNull(row.sourcePath),
     item: textOr(row.item, SHEET_OFFER.item),
@@ -104,6 +110,10 @@ function parseShip(value: unknown): UsAddress | null {
     postalCode: typeof row.postalCode === "string" ? row.postalCode : "",
     country: "US",
   };
+}
+
+function parseTime(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value : null;
 }
 
 function textOr(value: unknown, fallback: string): string {
@@ -168,8 +178,8 @@ export function nextShipped(order: SheetOrder, nowIso: string): SheetOrder | "al
   if (order.status === "shipped") {
     return "already";
   }
-  if (order.status !== "in_review") {
+  if (order.status !== "in_review" || !order.draftOpenedAt) {
     return null;
   }
-  return { ...order, status: "shipped", updatedAt: nowIso };
+  return { ...order, status: "shipped", shippedAt: nowIso, updatedAt: nowIso };
 }

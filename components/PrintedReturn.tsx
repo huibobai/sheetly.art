@@ -6,12 +6,14 @@ import { useEffect, useState } from "react";
 
 type Stage = "idle" | "paid" | "proof" | "review" | "error";
 
-export function PrintedReturn() {
+export function PrintedReturn({ customer = false }: { customer?: boolean }) {
   const params = useSearchParams();
   const orderId = params.get("order") ?? "";
   const cancelled = params.get("cancel") === "1";
   const [stage, setStage] = useState<Stage>(cancelled ? "error" : "idle");
-  const [note, setNote] = useState<string | null>(cancelled ? "The sandbox payment was cancelled. You can try again." : null);
+  const [note, setNote] = useState<string | null>(
+    cancelled ? (customer ? "The payment was cancelled. You can try again." : "The sandbox payment was cancelled. You can try again.") : null,
+  );
   const [proofUrl, setProofUrl] = useState<string | null>(null);
   const [redoUsed, setRedoUsed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -84,7 +86,11 @@ export function PrintedReturn() {
   async function makeProof(action: "generate" | "redo") {
     const image = sessionStorage.getItem(`sheetly-printed-photo:${orderId}`);
     if (!image) {
-      setNote("Add the photo again from the test page. The model still waits for a confirmed payment.");
+      setNote(
+        customer
+          ? "Add the photo again from the order page. The model still waits for a confirmed payment."
+          : "Add the photo again from the test page. The model still waits for a confirmed payment.",
+      );
       return;
     }
     setBusy(true);
@@ -153,7 +159,7 @@ export function PrintedReturn() {
 
   return (
     <div className="container printed-test">
-      <h1>Sandbox payment</h1>
+      <h1>{customer ? "Your payment" : "Sandbox payment"}</h1>
       {showProof ? (
         <section className="printed-proof-block" aria-label="Proof">
           {(proofUrl || localPhoto) && !pictureMissing ? (
@@ -198,10 +204,10 @@ export function PrintedReturn() {
         </section>
       ) : (
         <>
-          <p>{note ?? "Confirm the sandbox payment on the server before any proof is made."}</p>
+          <p>{note ?? (customer ? "Confirm the payment on the server before any proof is made." : "Confirm the sandbox payment on the server before any proof is made.")}</p>
           {stage === "idle" ? (
             <button className="btn btn-primary" type="button" disabled={busy || !orderId} onClick={() => void confirmPayment()}>
-              {busy ? "Checking…" : "Confirm sandbox payment"}
+              {busy ? "Checking…" : customer ? "Confirm payment" : "Confirm sandbox payment"}
             </button>
           ) : null}
           {stage === "paid" ? (
@@ -212,7 +218,7 @@ export function PrintedReturn() {
         </>
       )}
       <p>
-        <Link href="/printed-test">Back to the test</Link>
+        <Link href={customer ? "/order-sheet" : "/printed-test"}>{customer ? "Back to your order" : "Back to the test"}</Link>
       </p>
     </div>
   );

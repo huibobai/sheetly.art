@@ -400,8 +400,8 @@ test("cookie and my-sheet actions send the same mails, and a second approve does
   assert.deepEqual(sheetActionMailKinds("generate"), ["proof_ready"]);
   assert.deepEqual(sheetActionMailKinds("paid"), ["paid"]);
   const approved = await sent("approve", true);
-  assert.deepEqual(approved.kinds, ["approved", "in_review"]);
-  assert.deepEqual(approved.tos, ["delivered@resend.dev", "delivered@resend.dev"]);
+  assert.deepEqual(approved.kinds, ["approved", "in_review", "review-notice"]);
+  assert.deepEqual(approved.tos, ["delivered@resend.dev", "delivered@resend.dev", "delivered@resend.dev"]);
   const again = await sent("approve", false);
   assert.deepEqual(again.kinds, []);
   const redo = await sent("redo", true);

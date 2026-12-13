@@ -1,6 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Env } from "@/lib/download-secret";
-import { createUnconfirmedDraft, printfulDraftPayload } from "@/lib/printed-test/printful";
 import { nextShipped, type SheetOrder } from "@/lib/sheet-order/record";
 import type { OrderStore } from "@/lib/sheet-order/store";
 
@@ -58,29 +57,27 @@ export function readReviewToken(token: string, env: Env, nowMs = Date.now()): { 
   }
 }
 
-/** Draft only. confirm stays false, and this never calls a confirm endpoint. */
-export async function reviewDraft(input: {
-  order: SheetOrder;
-  fileUrl: string;
-  token?: string;
-  fetchImpl?: typeof fetch;
-}): Promise<{ ok: boolean; confirm: false }> {
-  if (input.order.status !== "in_review" || !input.order.ship) {
-    return { ok: false, confirm: false };
+/** Records that a person opened a draft. This does not call Printful. confirm stays false. */
+export async function recordReviewDraft(store: OrderStore, orderId: string, nowMs = Date.now()) {
+  const nowIso = new Date(nowMs).toISOString();
+  const current = await store.get(orderId);
+  if (!current || current.order.status !== "in_review") {
+    return { ok: false as const, status: 400, changed: false };
   }
-  const payload = printfulDraftPayload({
-    orderId: input.order.id.replaceAll("-", "").slice(0, 16),
-    address: input.order.ship,
-    fileUrl: input.fileUrl,
-  });
-  if (payload.confirm !== false) {
-    return { ok: false, confirm: false };
+  if (current.order.draftOpenedAt) {
+    return { ok: true as const, status: 200, changed: false, order: current.order };
   }
-  const draft = await createUnconfirmedDraft({ token: input.token, payload, fetchImpl: input.fetchImpl });
-  if (input.token && !draft.id && draft.httpStatus === 0) {
-    return { ok: false, confirm: false };
+  const next: SheetOrder = {
+    ...current.order,
+    draftOpenedAt: nowIso,
+    reviewedAt: nowIso,
+    updatedAt: nowIso,
+  };
+  const saved = await store.put(next, current.etag);
+  if (!saved.ok) {
+    return { ok: false as const, status: saved.conflict ? 409 : 503, changed: false };
   }
-  return { ok: true, confirm: false };
+  return { ok: true as const, status: 200, changed: true, order: next };
 }
 
 export async function reviewShip(store: OrderStore, orderId: string, nowMs = Date.now()) {

@@ -2,6 +2,7 @@ import type { Env } from "@/lib/download-secret";
 import { siteOrigin } from "@/lib/launch";
 import { printedLaunchEnabled, printedTestEnabled } from "@/lib/printed-test/gate";
 import { sheetOfferLine, sheetOrderIdLine, SHEET_OFFER } from "@/lib/printed-test/offer";
+import { mintReviewToken } from "@/lib/sheet-order/review";
 import { mintSheetToken } from "@/lib/sheet-order/token";
 
 /** Resend's delivered test inbox. Order mail never goes to a customer address. */
@@ -17,6 +18,29 @@ export type PrintedMessage = {
   html: string;
   text: string;
   idempotencyKey: string;
+};
+
+const CUSTOMER_COPY: Record<PrintedMailKind, { subject: string; text: string }> = {
+  paid: {
+    subject: "Sheetly: payment received",
+    text: "We received your payment. The proof is made after that payment is confirmed.",
+  },
+  proof_ready: {
+    subject: "Sheetly: proof ready",
+    text: "The proof is ready. You can approve it, or use the one free redo and then approve.",
+  },
+  approved: {
+    subject: "Sheetly: proof approved",
+    text: "You approved the proof.",
+  },
+  in_review: {
+    subject: "Sheetly: in review",
+    text: "A person will review the sheet. It is not sent to print on its own.",
+  },
+  shipped: {
+    subject: "Sheetly: shipped",
+    text: "The printed sheet has shipped. This note is sent after a person marks it shipped.",
+  },
 };
 
 const COPY: Record<PrintedMailKind, { subject: string; text: string }> = {
@@ -182,8 +206,9 @@ export function printedMessage(
   nowMs = Date.now(),
   buyerEmail?: string | null,
 ): PrintedMessage {
-  const copy = COPY[kind];
-  const launch = printedTestEnabled(env) || env.VERCEL_ENV === "production";
+  const customerLaunch = printedLaunchEnabled(env);
+  const copy = customerLaunch ? CUSTOMER_COPY[kind] : COPY[kind];
+  const launch = printedTestEnabled(env) || env.VERCEL_ENV === "production" || customerLaunch;
   const href = printedOrderHref(env, orderId, requestUrl, nowMs);
   const text = launch ? launchText(kind, orderId, href) : `${copy.text}\n\n${PRINTED_EMAIL_FOOTER}`;
   const html = launch
@@ -335,13 +360,62 @@ export async function sendSheetActionMails(input: {
     return [];
   }
   const kinds = sheetActionMailKinds(input.action);
+  const fetchImpl = input.fetchImpl ?? fetch;
   for (const kind of kinds) {
     await sendPrintedMessage(
       printedMessage(kind, input.orderId, input.env, input.requestUrl, Date.now(), input.email),
       input.env,
-      input.fetchImpl ?? fetch,
+      fetchImpl,
       input.orderId,
     );
   }
+  if (input.action === "approve") {
+    await sendOperatorReviewNote({
+      orderId: input.orderId,
+      env: input.env,
+      requestUrl: input.requestUrl,
+      fetchImpl,
+    });
+  }
   return kinds;
+}
+
+async function sendOperatorReviewNote(input: {
+  orderId: string;
+  env: Env;
+  requestUrl?: string;
+  fetchImpl: typeof fetch;
+}) {
+  const token = mintReviewToken(input.env, input.orderId);
+  const origin = input.env.VERCEL_ENV === "preview" ? previewMailOrigin(input.env, input.requestUrl) : siteOrigin(input.env);
+  if (!token || !origin) {
+    return;
+  }
+  const href = new URL(`/sheet-review/${token}`, origin);
+  href.search = "";
+  href.hash = "";
+  const text = [
+    "A sheet is waiting for a person to review it.",
+    "",
+    sheetOrderIdLine(input.orderId),
+    "",
+    `Private review: ${href.toString()}`,
+    "",
+    "This link is not for the buyer. Open a draft there before you mark it shipped.",
+    "",
+    PRINTED_EMAIL_FOOTER,
+  ].join("\n");
+  await sendPrintedMessage(
+    {
+      to: PRINTED_TEST_INBOX,
+      kind: "in_review",
+      subject: "Sheetly: review this sheet",
+      text,
+      html: `<!DOCTYPE html><html lang="en"><body><p>${escapeHtml(text).replaceAll("\n", "<br>")}</p></body></html>`,
+      idempotencyKey: `printed-test-review-notice-${input.orderId}`,
+    },
+    input.env,
+    input.fetchImpl,
+    input.orderId,
+  );
 }
