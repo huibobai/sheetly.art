@@ -232,6 +232,7 @@ test("shipping and refund copy stays inside the legal rules", () => {
   assert.match(seed, /printedTestEnabled/);
   assert.equal(seed.includes("printedFlowEnabled"), false);
   const home = readFileSync(new URL("../components/PrintedHome.tsx", import.meta.url), "utf8");
+  assert.equal(home.includes("portrait.webp"), false);
   assert.match(home, /src="\/styles\/cartoon\.webp"/);
   assert.match(home, /Order the A5 sheet/);
   assert.match(home, /FINISHED_SHEET/);
